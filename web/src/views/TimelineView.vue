@@ -9,6 +9,7 @@ import { useThoughtStore } from '../stores/thought.js';
 import { useEventStore } from '../stores/event.js';
 import { useSubjectStore } from '../stores/subject.js';
 import { useVocabStore } from '../stores/vocab.js';
+import { useCheckinStore, MOODS } from '../stores/checkin.js';
 import { useImageStore } from '../stores/image.js';
 import ImageEditor from '../components/ImageEditor.vue';
 import FilterSortOptions from '../components/FilterSortOptions.vue';
@@ -345,6 +346,30 @@ function openHandle(it) {
   handleItem.value = it;
   showHandle.value = true;
 }
+
+// —— 每日签到:睡眠/情绪/一句话,10 秒结构化自我观察 ——
+const checkinStore = useCheckinStore();
+const showCheckin = ref(false);
+const ck = ref({ sleepMin: 420, mood: '😐', note: '' });
+const todayCheckin = computed(() => checkinStore.today);
+const sleepHours = computed(() => (ck.value.sleepMin / 60).toFixed(1));
+function openCheckin() {
+  ck.value = {
+    sleepMin: todayCheckin.value?.sleepMin || 420,
+    mood: todayCheckin.value?.mood || '😐',
+    note: todayCheckin.value?.note || '',
+  };
+  showCheckin.value = true;
+}
+async function saveCheckin() {
+  try {
+    await checkinStore.save({ sleepMin: ck.value.sleepMin, mood: ck.value.mood, note: ck.value.note });
+    showCheckin.value = false;
+    showSuccessToast('已签到');
+  } catch (e) {
+    showFailToast(e.message);
+  }
+}
 </script>
 
 <template>
@@ -358,6 +383,17 @@ function openHandle(it) {
       </div>
     </div>
     <div class="page-sub">今天 · {{ todayCount }} 条</div>
+    <div class="card ck-card" @click="openCheckin">
+      <template v-if="todayCheckin">
+        <span class="ck-mood">{{ todayCheckin.mood }}</span>
+        <span class="ck-sleep">睡 {{ (todayCheckin.sleepMin / 60).toFixed(1) }}h</span>
+        <span class="muted ck-note">{{ todayCheckin.note }}</span>
+        <span class="ck-edit">修改</span>
+      </template>
+      <template v-else>
+        <span class="ck-empty">今日还未签到 · 点一下,10 秒记录睡眠与状态</span>
+      </template>
+    </div>
 
     <!-- 快捷输入:内容即可发送;细节全部可选展开 -->
     <div class="hint-line seg-explain">
@@ -436,6 +472,24 @@ function openHandle(it) {
       </van-dropdown-item>
       <van-dropdown-item v-model="fHandle" :options="handleOptions" title="处理" />
     </van-dropdown-menu>
+
+    <!-- 每日签到弹层 -->
+    <van-popup :show="showCheckin" position="bottom" round style="height: 52vh" @update:show="showCheckin = $event">
+      <div class="popup-safe form-wrap">
+        <div class="pop-head">
+          <span>每日签到</span>
+          <van-button size="small" plain round @click="showCheckin = false">关闭</van-button>
+        </div>
+        <div class="block-label">睡眠时长 · {{ sleepHours }} 小时</div>
+        <van-slider v-model="ck.sleepMin" :min="0" :max="720" :step="30" />
+        <div class="block-label">今日情绪</div>
+        <div class="chip-row">
+          <button v-for="m in MOODS" :key="m" class="tag-chip" :class="{ active: ck.mood === m }" style="font-size: 20px; padding: 4px 14px" @click="ck.mood = m">{{ m }}</button>
+        </div>
+        <van-field v-model="ck.note" type="textarea" rows="1" autosize placeholder="一句话(选填)" />
+        <van-button type="primary" round block style="margin-top: 12px" @click="saveCheckin">签到</van-button>
+      </div>
+    </van-popup>
 
     <!-- 记录流 -->
     <template v-for="[label, list] in groups" :key="label">
@@ -559,6 +613,12 @@ function openHandle(it) {
 .attach-add .van-icon { font-size: 20px; }
 .th-row { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; }
 .th-img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; flex: none; }
+.ck-card { display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 10px 14px; }
+.ck-mood { font-size: 22px; }
+.ck-sleep { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ck-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-edit { font-size: 11px; color: var(--brand); flex: none; }
+.ck-empty { font-size: 12.5px; color: var(--text-3); }
 .feed-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .feed-item.handled .feed-text { color: var(--text-3); }
 .feed-item.issue .feed-text { color: var(--text-2); }

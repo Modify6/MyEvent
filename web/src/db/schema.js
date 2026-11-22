@@ -114,6 +114,24 @@ db.version(7).stores({
   logs: '++id, at',
 });
 
+// v8:每日签到——睡眠时长/情绪/一句话,结构化自我观察(与工作记录分流)
+db.version(8).stores({
+  events: 'id, categoryId, threadState, folderId, updatedAt, createdAt, deleted',
+  categories: 'id, sort, updatedAt, deleted',
+  subjects: 'id, type, folderId, createdAt, updatedAt, deleted',
+  thoughts: 'id, subjectId, kind, state, at, createdAt, updatedAt, deleted',
+  predictions: 'id, subjectId, kind, status, windowEnd, verifiedAt, createdAt, updatedAt, deleted',
+  rules: 'id, validity, scene, createdAt, updatedAt, deleted',
+  eventEntries: 'id, eventId, at, createdAt, updatedAt, deleted',
+  folders: 'id, sort, updatedAt, deleted',
+  images: 'id, ownerTable, ownerId, sort, updatedAt, deleted',
+  checkins: 'id, date, updatedAt, deleted',
+  vocab: 'id, type, sort, updatedAt, deleted',
+  outbox: '++seq, key',
+  meta: 'key',
+  logs: '++id, at',
+});
+
 // 供 E2E 数据库级断言（Playwright）
 if (typeof window !== 'undefined') window.__myeventDebug = { db };
 

@@ -7,6 +7,7 @@ import { useEventStore } from '../stores/event.js';
 import { useThoughtStore } from '../stores/thought.js';
 import { usePredictionStore } from '../stores/prediction.js';
 import { useCatalogStore } from '../stores/catalog.js';
+import { useCheckinStore, MOODS } from '../stores/checkin.js';
 import { useImageStore } from '../stores/image.js';
 import { calibrationBuckets, PREDICTION_VERIFIED, PREDICTION_KINDS } from '../lib/domain.js';
 import { TRIGGER_ICON } from '../lib/display.js';
@@ -18,6 +19,7 @@ const eventStore = useEventStore();
 const thoughtStore = useThoughtStore();
 const predictionStore = usePredictionStore();
 const catalog = useCatalogStore();
+const checkinStore = useCheckinStore();
 const imageStore = useImageStore();
 
 // 周/月视图:可左右切换;月视图额外给出与上月的对比
@@ -43,6 +45,27 @@ const weekEntries = computed(() => eventStore.entries.filter((en) => !en.deleted
 const weekPredictions = computed(() => predictionStore.active.filter((p) => inRange(p.madeAt || p.createdAt)));
 const weekVerified = computed(() => predictionStore.active.filter((p) => p.verifiedAt && inRange(p.verifiedAt)));
 const weekReviewed = computed(() => weekEvents.value.filter((e) => e.status === 'reviewed'));
+// 每日签到趋势(近 14 天)
+const checkinDays = computed(() => checkinStore.lastNDays(14));
+const sleepAvg = computed(() => {
+  const xs = checkinDays.value.filter((x) => x.sleepMin);
+  return xs.length ? (xs.reduce((s, x) => s + x.sleepMin, 0) / xs.length / 60).toFixed(1) : null;
+});
+const moodDist = computed(() => {
+  const c = {};
+  for (const x of checkinDays.value) if (x.mood) c[x.mood] = (c[x.mood] || 0) + 1;
+  return Object.entries(c).sort((a, b) => b[1] - a[1]);
+});
+const barH = (min) => Math.max(4, Math.round(((min || 0) / 720) * 42));
+// 月度盘点引导:每月前 7 天且上月有记录
+const showMonthNudge = computed(() => {
+  if (new Date().getDate() > 7) return 0;
+  const ms = dayjs().startOf('month').valueOf();
+  const me = dayjs().startOf('month').subtract(1, 'month').valueOf();
+  const c = (x) => x >= me && x < ms;
+  return thoughtStore.active.filter((t) => c(t.at || t.createdAt)).length +
+    eventStore.entries.filter((en) => !en.deleted && c(en.at)).length;
+});
 
 // 校准统计(全部历史,不限于本周 —— 分桶需要足够样本)
 const buckets = computed(() => calibrationBuckets(predictionStore.active));
@@ -139,6 +162,12 @@ const todos = computed(() => [
       <button :class="{ active: period === 'month' }" @click="period = 'month'">月</button>
     </div>
 
+    <!-- 月度盘点引导:每月前 7 天 -->
+    <div class="card nudge-card" v-if="showMonthNudge">
+      <div>🌙 新的一月 — 上月有 {{ showMonthNudge }} 条记录可以盘点了</div>
+      <van-button size="small" plain round type="primary" style="margin-top: 8px" @click="showAi = true">开始 AI 盘点</van-button>
+    </div>
+
     <div class="card" v-if="heatWeeks.some((w) => w.n > 0)">
       <div class="section-title" style="margin-top: 0">近 12 周记录密度<span class="muted" style="font-weight: 400"> · 点某周跳转明细</span></div>
       <div class="heat-row">
@@ -146,6 +175,18 @@ const todos = computed(() => [
           <span v-if="w.n" class="heat-n">{{ w.n }}</span>
         </div>
       </div>
+    </div>
+
+    <!-- 每日签到趋势(近 14 天) -->
+    <div class="card" v-if="checkinDays.some((d) => d.sleepMin)">
+      <div class="section-title" style="margin-top: 0">睡眠与状态 · 近 14 天签到<span class="muted" style="font-weight: 400"> · 均值 {{ sleepAvg }}h</span></div>
+      <div class="sleep-row">
+        <div v-for="d in checkinDays" :key="d.date" class="sleep-day" :title="d.date + (d.sleepMin ? ' ' + (d.sleepMin / 60).toFixed(1) + 'h' : '')">
+          <div class="sleep-bar" :style="{ height: barH(d.sleepMin) + 'px' }" :class="{ none: !d.sleepMin }">{{ d.sleepMin ? '' : '·' }}</div>
+          <span class="sleep-mood">{{ d.mood || '' }}</span>
+        </div>
+      </div>
+      <div v-if="moodDist.length" class="muted" style="font-size: 11px; margin-top: 6px">情绪:{{ moodDist.map(([m, n]) => m + '×' + n).join(' ') }}</div>
     </div>
 
     <div class="card">
@@ -231,4 +272,10 @@ const todos = computed(() => [
 .todo-right.hot { color: #f5a623; font-weight: 600; }
 .bar-row .track { position: relative; }
 .ideal { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--text-3); opacity: 0.5; }
+.sleep-row { display: flex; gap: 4px; align-items: flex-end; }
+.sleep-day { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.sleep-bar { width: 100%; max-width: 20px; background: var(--brand); border-radius: 4px 4px 0 0; opacity: 0.75; }
+.sleep-bar.none { background: var(--track); height: 4px !important; }
+.sleep-mood { font-size: 12px; line-height: 1.2; }
+.nudge-card { border-left: 3px solid var(--brand); }
 </style>

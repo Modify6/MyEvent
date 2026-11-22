@@ -12,6 +12,7 @@ import { useFolderStore } from './stores/folder.js';
 import { useSyncStore } from './stores/sync.js';
 import { useVocabStore } from './stores/vocab.js';
 import { useImageStore } from './stores/image.js';
+import { useCheckinStore } from './stores/checkin.js';
 import { isLoggedIn } from './auth/local.js';
 import { ensureSeed } from './db/schema.js';
 
@@ -25,6 +26,7 @@ const folderStore = useFolderStore();
 const sync = useSyncStore();
 const vocabStore = useVocabStore();
 const imageStore = useImageStore();
+const checkinStore = useCheckinStore();
 
 let unsubs = [];
 
@@ -39,6 +41,7 @@ onMounted(async () => {
     folderStore.watch(),
     vocabStore.watch(),
     imageStore.watch(),
+    checkinStore.watch(),
   ];
   await ensureSeed();
   await Promise.all([
@@ -51,6 +54,7 @@ onMounted(async () => {
     folderStore.load(),
     vocabStore.load(),
     imageStore.load(),
+    checkinStore.load(),
   ]);
   if (isLoggedIn()) sync.setup();
   // 原生前台恢复 → 立即同步

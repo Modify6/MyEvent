@@ -12,6 +12,7 @@ import { buildSubjectPrompt, buildPeriodPrompt, buildEventPrompt, buildDebugRepo
 import { copyText } from '../lib/clipboard.js';
 import dayjs from 'dayjs';
 import { rangeFor } from '../lib/time.js';
+import { useCheckinStore } from '../stores/checkin.js';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -25,6 +26,7 @@ const emit = defineEmits(['update:show', 'saved']);
 const thoughtStore = useThoughtStore();
 const eventStore = useEventStore();
 const subjectStore = useSubjectStore();
+const checkinStore = useCheckinStore();
 const promptText = ref('');
 const aiAnswer = ref('');
 const periodSel = ref('week'); // 周期盘点范围:'week' | 'month' | 'all'
@@ -34,17 +36,21 @@ const isEvent = () => props.scope === 'event';
 
 // —— 周期盘点的数据在弹层内自算(范围可切换,不依赖调用方传参) ——
 const periodSelData = computed(() => {
-  const inR = (x) => {
-    const r = periodSel.value === 'week' ? rangeFor('week', Date.now()) : rangeFor('month', Date.now());
-    return x >= r.start && x < r.end;
-  };
+  const r = periodSel.value === 'week' ? rangeFor('week', Date.now()) : rangeFor('month', Date.now());
+  const inR = (x) => x >= r.start && x < r.end;
   const withImgs = (arr, table) => arr.map((x) => ({ ...x, _imgs: imageStore.countOf(table, x.id) }));
+  // 生活基线:周期内每日签到(随范围联动)
+  const checkins = checkinStore.active.filter((c) => {
+    const ts = dayjs(c.date).valueOf();
+    return ts >= r.start && ts < r.end;
+  });
   if (periodSel.value === 'all') {
     return {
       label: '全部历史',
       thoughts: withImgs(thoughtStore.active, 'thoughts'),
       entries: withImgs(eventStore.entries.filter((en) => !en.deleted), 'eventEntries'),
       events: eventStore.active,
+      checkins: checkinStore.active,
     };
   }
   return {
@@ -52,6 +58,7 @@ const periodSelData = computed(() => {
     thoughts: withImgs(thoughtStore.active.filter((t) => inR(t.at || t.createdAt)), 'thoughts'),
     entries: withImgs(eventStore.entries.filter((en) => !en.deleted && inR(en.at)), 'eventEntries'),
     events: eventStore.active.filter((e) => inR(e.startAt)),
+    checkins,
   };
 });
 const periodLabelFull = computed(() => {
@@ -123,6 +130,7 @@ function build() {
       thoughts: periodSelData.value.thoughts,
       entries: periodSelData.value.entries,
       events: periodSelData.value.events,
+      checkins: periodSelData.value.checkins,
     });
   }
 }

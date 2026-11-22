@@ -92,9 +92,21 @@ ${preds.slice(0, 10).map((p) => `- [${fmt(p.madeAt)}] ${clip(p.content, 120)}(�
   return parts.join('\n\n');
 }
 
-// —— 周期盘点:周期内记录/线索动态 ——
-export function buildPeriodPrompt(label, { thoughts = [], entries = [], events = [] } = {}) {
+// —— 周期盘点:周期内记录/线索动态/生活基线(每日签到) ——
+export function buildPeriodPrompt(label, { thoughts = [], entries = [], events = [], checkins = [] } = {}) {
   const parts = [HEAD(`周期盘点:${label}`)];
+
+  // 生活基线(每日签到):睡眠均值/情绪分布 —— AI 报告能回答"状态与产出有没有关系"
+  if (checkins.length) {
+    const sl = checkins.filter((c) => c.sleepMin).map((c) => c.sleepMin / 60);
+    const avg = sl.length ? (sl.reduce((s, x) => s + x, 0) / sl.length).toFixed(1) : null;
+    const moodCnt = {};
+    for (const c of checkins) if (c.mood) moodCnt[c.mood] = (moodCnt[c.mood] || 0) + 1;
+    parts.push(`## 生活基线(每日签到,${checkins.length} 天)
+- 平均睡眠: ${avg ? avg + 'h' : '(未记录)'}
+- 情绪分布: ${Object.entries(moodCnt).map(([m, n]) => m + '×' + n).join('、') || '(未记录)'}
+- 请在报告中关注:睡眠与情绪如何影响这段时期的工作产出`);
+  }
 
   const ths = [...thoughts].sort((a, b) => (b.at || 0) - (a.at || 0));
   const ens = [...entries].sort((a, b) => (b.at || 0) - (a.at || 0));
