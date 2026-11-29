@@ -122,6 +122,20 @@ function onDragMove(e) {
   if (dragging.type === 'box') {
     x = clampN(o.x + dx, 0, W - w);
     y = clampN(o.y + dy, 0, H - h);
+  } else if (mode.value === 'square') {
+    // 方形:固定对角,边长 = 原边长 ∓ 主轴位移(取位移更大的一轴),手柄不脱离手指,边界内钳制
+    const useV = Math.abs(dy) > Math.abs(dx);
+    let side;
+    if (dragging.type === 'br') side = useV ? o.h + dy : o.w + dx;
+    else if (dragging.type === 'bl') side = useV ? o.h + dy : o.w - dx;
+    else if (dragging.type === 'tr') side = useV ? o.h - dy : o.w + dx;
+    else side = useV ? o.h - dy : o.w - dx;
+    const maxW = dragging.type.includes('l') ? o.x + o.w : W - o.x;
+    const maxH = dragging.type.includes('t') ? o.y + o.h : H - o.y;
+    side = clampN(side, 20, Math.min(maxW, maxH));
+    x = dragging.type.includes('l') ? o.x + o.w - side : o.x;
+    y = dragging.type.includes('t') ? o.y + o.h - side : o.y;
+    w = side; h = side;
   } else {
     // 四角手柄:固定对角,拖动对应角
     let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
@@ -130,22 +144,6 @@ function onDragMove(e) {
     if (dragging.type.includes('t')) y1 = clampN(o.y + dy, 0, y2 - 20);
     if (dragging.type.includes('b')) y2 = clampN(o.y + o.h + dy, y1 + 20, H);
     x = x1; y = y1; w = x2 - x1; h = y2 - y1;
-    if (mode.value === 'square') {
-      // 固定对角,边长取主轴位移,边界内钳制
-      let side = Math.max(Math.abs(dx), Math.abs(dy), 20);
-      if (dragging.type.includes('l')) side = Math.min(side, x2, o.x + o.w);
-      if (dragging.type.includes('r')) side = Math.min(side, W - o.x, o.w + dx);
-      if (dragging.type.includes('t')) side = Math.min(side, y2, o.y + o.h);
-      if (dragging.type.includes('b')) side = Math.min(side, H - o.y, o.h + dy);
-      side = Math.max(20, side);
-      if (dragging.type.includes('l')) { x = x2 - side; y = dragging.type.includes('t') ? y2 - side : y1; }
-      else if (dragging.type.includes('t')) { y = y2 - side; x = o.x; }
-      else if (dragging.type.includes('b')) { y = y1; x = o.x; }
-      else { x = x1; y = y1; }
-      w = side; h = side;
-      crop.value = { x, y, w, h };
-      return;
-    }
     w = Math.max(20, w);
     h = Math.max(20, h);
   }
@@ -256,7 +254,13 @@ function resetCrop() {
 .ed-stage { flex: 1; display: flex; align-items: center; justify-content: center; background: #14161c; border-radius: 12px; overflow: hidden; min-height: 0; }
 .ed-imgwrap { position: relative; line-height: 0; max-width: 100%; max-height: 100%; }
 .ed-img { max-width: 100%; max-height: 52vh; object-fit: contain; display: block; user-select: none; -webkit-user-select: none; }
-.ed-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); cursor: move; touch-action: none; }
+/* 亮边框+三分线:深色舞台上也能一眼分清「框内保留/框外裁掉」(纯压暗在暗底上不可辨) */
+.ed-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); border: 1.5px solid rgba(255, 255, 255, 0.92); cursor: move; touch-action: none; }
+.ed-crop::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,0.28), rgba(255,255,255,0.28)), linear-gradient(rgba(255,255,255,0.28), rgba(255,255,255,0.28)), linear-gradient(rgba(255,255,255,0.28), rgba(255,255,255,0.28)), linear-gradient(rgba(255,255,255,0.28), rgba(255,255,255,0.28));
+  background-size: 1px 100%, 1px 100%, 100% 1px, 100% 1px;
+  background-position: 33.33% 0, 66.66% 0, 0 33.33%, 0 66.66%;
+  background-repeat: no-repeat; }
 .ed-h { position: absolute; width: 22px; height: 22px; border: 3px solid #fff; background: rgba(0, 0, 0, 0.35); border-radius: 50%; touch-action: none; }
 .ed-h.tl { left: -9px; top: -9px; cursor: nwse-resize; }
 .ed-h.tr { right: -9px; top: -9px; cursor: nesw-resize; }
