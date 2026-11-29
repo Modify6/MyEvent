@@ -2,6 +2,11 @@
   "appId": "com.myevent.app",
   "appName": "MyEvent",
   "webDir": "../web/dist",
-  "server": { "cleartext": true },
-  "android": { "allowMixedContent": true }
+  "server": {
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
 }

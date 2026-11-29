@@ -64,6 +64,8 @@ onUnmounted(() => unsubs.forEach((u) => u?.()));
 </script>
 
 <template>
+  <!-- 状态栏安全垫:内容滚动时不再穿透到透明状态栏底下(高度=系统安全区+APK 注入值) -->
+  <div class="safe-top-spacer" aria-hidden="true"></div>
   <router-view />
   <van-tabbar route safe-area-inset-bottom>
     <van-tabbar-item to="/" icon="edit">记录</van-tabbar-item>
@@ -73,3 +75,16 @@ onUnmounted(() => unsubs.forEach((u) => u?.()));
     <van-tabbar-item to="/review" icon="chart-trending-o">回顾</van-tabbar-item>
   </van-tabbar>
 </template>
+
+<style>
+.safe-top-spacer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) + var(--safe-top, 0px));
+  background: var(--bg);
+  z-index: 5;
+  pointer-events: none;
+}
+</style>
