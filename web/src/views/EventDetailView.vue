@@ -239,7 +239,7 @@ async function removeThread() {
       </div>
       <div class="chips-row">
         <span v-if="ev.categoryId" class="chip" :style="{ '--c': catalog.catColor(ev.categoryId) }">{{ catalog.catName(ev.categoryId) }}</span>
-        <span v-for="sid in ev.subjectIds" :key="sid" class="chip" @click="router.push(`/subjects/${sid}`)">@ {{ subjectStore.nameOf(sid) }}</span>
+        <span v-for="sid in ev.subjectIds" :key="sid" class="chip" :style="{ '--c': avatarColor(sid) }" @click="router.push(`/subjects/${sid}`)">@ {{ subjectStore.nameOf(sid) }}</span>
       </div>
       <div v-if="ev.fact" class="fact">{{ ev.fact }}</div>
       <div class="btn-row">
@@ -248,7 +248,7 @@ async function removeThread() {
         <van-button plain size="small" round icon="description" @click="exportMd">导出</van-button>
         <van-button plain type="warning" size="small" round icon="smile-o" @click="showAi = true">AI 盘点</van-button>
       </div>
-      <div class="btn-row" style="margin-top: 8px">
+      <div class="btn-row">
         <template v-if="stateOf(ev) === 'open'">
           <van-button plain size="small" round type="success" @click="openHandle('done')">完结</van-button>
           <van-button plain size="small" round type="warning" @click="openHandle('shelved')">搁置</van-button>
@@ -258,12 +258,12 @@ async function removeThread() {
           <van-button plain size="small" round type="primary" @click="openHandle('open')">重新打开</van-button>
           <van-button plain size="small" round @click="openHandle(stateOf(ev))">改结果</van-button>
         </template>
-        <span class="muted" style="font-size: 11px; align-self: center">完结/搁置/有问题都是标记,随时可改,过程全保留;填了说明会自动记进时间线</span>
       </div>
-      <div class="hint-line hint-brand"><b style="color: #8f9bb3">记一笔</b> = 过程中的一个点(新进展/新信息/新想法) · <b style="color: var(--brand)">写小结</b> = 阶段性回顾,想到哪写到哪,随时可再补</div>
+      <div class="hint-line">记一笔 = 过程中的一个点 · 写小结 = 阶段性回顾 · 完结/搁置/有问题都是标记,随时可改;填了说明会自动记进时间线</div>
     </div>
 
-    <div class="section-title">过程时间线<span class="tl-legend"><span style="color: #8f9bb3; font-weight: 600">记录</span> = 过程中的一个点 · <span style="color: var(--brand); font-weight: 600">小结</span> 会高亮 · <span style="color: #f5a623; font-weight: 600">挂记</span> = 从记录流挂过来的想法</span></div>
+    <div class="section-title">过程时间线</div>
+    <div class="tl-legend">记录 = 过程中的一个点 · 小结会高亮 · 挂记 = 从记录流挂过来的想法</div>
     <div class="seg" v-if="timeline.length" style="margin-bottom: 10px">
       <button :class="{ active: tlFilter === 'all' }" @click="tlFilter = 'all'">全部</button>
       <button :class="{ active: tlFilter === 'idea' }" @click="tlFilter = 'idea'">只看想法</button>
@@ -293,7 +293,8 @@ async function removeThread() {
               <template v-if="trig(it.trigger)"> · <span class="trig">{{ trig(it.trigger).icon }} {{ trig(it.trigger).text }}</span></template>
             </div>
             <div class="feed-chips">
-              <span class="handle-tag" title="标记处理" @click.stop="openRowHandle(it)">
+              <!-- 未处理是默认态:详情内只在状态有变化时显示标签,消除噪音 -->
+              <span v-if="it.handleStatus !== 'pending'" class="handle-tag" title="标记处理" @click.stop="openRowHandle(it)">
                 <StatusTag kind="handle" :status="it.handleStatus" />
               </span>
             </div>
@@ -361,12 +362,22 @@ async function removeThread() {
 .chips-row .chip { cursor: pointer; }
 .fact { font-size: 13px; color: var(--text-2); margin-top: 8px; line-height: 1.6; }
 .btn-row { display: flex; gap: 10px; margin-top: 12px; }
-.tl-legend { font-size: 11px; color: var(--text-3); font-weight: 400; margin-left: 8px; }
+.btn-row .van-button { white-space: nowrap; }
+.hint-line { font-size: 11px; color: var(--text-3); margin: 8px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-legend { font-size: 11px; color: var(--text-3); font-weight: 400; margin: -6px 2px 8px; }
 .tl-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
 .tl-item:last-child { border-bottom: 0; }
 .card.rail { position: relative; }
 .card.rail::before { content: ''; position: absolute; left: 26px; top: 16px; bottom: 16px; width: 2px; border-radius: 1px; background: var(--line); }
 .tl-item.summary { background: color-mix(in srgb, var(--brand) 5%, transparent); border-left: 3px solid var(--brand); border-radius: 8px; padding: 10px 8px; margin: 4px 0; border-bottom: 0; }
+@media (prefers-color-scheme: dark) {
+  .tl-item.summary { background: color-mix(in srgb, var(--brand) 14%, transparent); }
+  .handle-note { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+}
+@media (prefers-color-scheme: dark) {
+  .tl-item.summary { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+}
+.chips-row .chip { color: var(--c, var(--text-2)); background: color-mix(in srgb, var(--c, #90a4ae) 12%, transparent); }
 .tl-kind { flex: none; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; margin-top: 1px; }
 .trig { color: var(--text-2); }
 .row-main { flex: 1; min-width: 0; }

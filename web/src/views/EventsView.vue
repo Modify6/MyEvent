@@ -150,7 +150,7 @@ const showFolderManage = ref(false);
         <div class="avatar" :style="{ background: `color-mix(in srgb, ${avatarColor(e.id)} 16%, transparent)`, color: avatarColor(e.id) }">{{ e.title.slice(0, 1) }}</div>
           <div class="ev-main">
             <div class="ev-title">
-              <span v-if="e.subjectIds?.length" class="ev-subj">@ {{ subjectStore.nameOf(e.subjectIds[0]) }}<template v-if="e.subjectIds.length > 1"> +{{ e.subjectIds.length - 1 }}</template></span>
+              <span v-if="e.subjectIds?.length" class="ev-subj" :style="{ color: avatarColor(e.subjectIds[0]) }">@ {{ subjectStore.nameOf(e.subjectIds[0]) }}<template v-if="e.subjectIds.length > 1"> +{{ e.subjectIds.length - 1 }}</template></span>
               {{ e.title }}
               <span v-if="e.categoryId" class="chip" :style="{ '--c': catalog.catColor(e.categoryId) }">{{ catalog.catName(e.categoryId) }}</span>
             </div>
@@ -186,7 +186,7 @@ const showFolderManage = ref(false);
 
 <style scoped>
 .head-btns { display: flex; gap: 8px; }
-.ev-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ev-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 4px; margin: 0 0 6px; border-bottom: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: background-color 0.12s ease; }
 .ev-item:last-child { border-bottom: 0; }
 .ev-main { flex: 1; min-width: 0; }
 .ev-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
