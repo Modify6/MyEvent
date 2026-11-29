@@ -39,7 +39,8 @@ function next() {
 
 <style>
 .ipo-overlay { position: fixed; inset: 0; z-index: 2300; background: rgba(0, 0, 0, 0.94); display: flex; align-items: center; justify-content: center; }
-.ipo-img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
+/* 显式双维尺寸:杜绝任何容器/固有尺寸导致的塌陷(竖条) */
+.ipo-img { width: 100vw; height: 100vh; object-fit: contain; display: block; }
 .ipo-nav { position: fixed; top: 50%; transform: translateY(-50%); font-size: 42px; line-height: 1; color: rgba(255, 255, 255, 0.85); padding: 18px 14px; cursor: pointer; user-select: none; }
 .ipo-nav.left { left: 4px; }
 .ipo-nav.right { right: 4px; }
