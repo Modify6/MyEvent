@@ -10,6 +10,7 @@ import { useRuleStore } from './stores/rule.js';
 import { useCatalogStore } from './stores/catalog.js';
 import { useFolderStore } from './stores/folder.js';
 import { useSyncStore } from './stores/sync.js';
+import { isNative } from './lib/native.js';
 import { useVocabStore } from './stores/vocab.js';
 import { useImageStore } from './stores/image.js';
 import { useCheckinStore } from './stores/checkin.js';
@@ -65,7 +66,7 @@ onUnmounted(() => unsubs.forEach((u) => u?.()));
 
 <template>
   <!-- 状态栏安全垫:内容滚动时不再穿透到透明状态栏底下(高度=系统安全区+APK 注入值) -->
-  <div class="safe-top-spacer" aria-hidden="true"></div>
+  <div v-if="!isNative" class="safe-top-spacer" aria-hidden="true"></div>
   <router-view />
   <van-tabbar route safe-area-inset-bottom>
     <van-tabbar-item to="/" icon="edit">记录</van-tabbar-item>
