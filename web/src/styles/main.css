@@ -440,6 +440,9 @@ body {
   padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--safe-bottom));
 }
 
+/* 软键盘感知(0.9.24):底部弹层上移到键盘之上并限高,最底端的保存按钮始终可达 */
+.van-popup--bottom { bottom: var(--vv-bottom, 0px); max-height: calc(var(--vvh, 100%) - 8px); transition: var(--van-popup-transition), bottom 0.15s ease-out; }
+
 .van-tabbar {
   padding-bottom: var(--safe-bottom);
 }

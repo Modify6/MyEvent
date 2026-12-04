@@ -2,7 +2,8 @@
 // 通用记录弹层:事件页「记一笔/写小结」、对象页「记一笔」共用
 // summaryMode:小结(自由文本,存为 kind='summary' 的过程记录,无类型/触发源选择)
 import { reactive, ref, watch } from 'vue';
-import { showFailToast, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { confirmDiscard } from '../lib/dirty-guard.js';
 import { useEventStore } from '../stores/event.js';
 import { useThoughtStore } from '../stores/thought.js';
 import { useVocabStore } from '../stores/vocab.js';
@@ -76,7 +77,23 @@ watch(
 
 const threadTitle = () => eventStore.byId(props.eventId)?.title || '';
 
+// 关闭前脏检测(0.9.24):写了内容/触发说明/选了图,关闭前先确认
+const isDirty = () => !!(form.content.trim() || form.triggerNote.trim() || staged.value.length);
+let closing = null;
+async function requestClose(v) {
+  if (v) return emit('update:show', true);
+  if (closing) return;
+  closing = confirmDiscard(isDirty, { confirm: showConfirmDialog });
+  const ok = await closing;
+  closing = null;
+  if (ok) emit('update:show', false);
+}
+
+// 保存进行中锁定按钮:快速连点不会存成两条重复记录
+const saving = ref(false);
 async function save() {
+  if (saving.value) return;
+  saving.value = true;
   try {
     const at = fromLocalInput(form.at) || Date.now();
     let row;
@@ -113,16 +130,18 @@ async function save() {
     emit('update:show', false);
   } catch (e) {
     showFailToast(e.message);
+  } finally {
+    saving.value = false;
   }
 }
 </script>
 
 <template>
-  <van-popup :show="show" position="bottom" round style="height: 74vh; overflow: auto" @update:show="emit('update:show', $event)">
+  <van-popup :show="show" position="bottom" round style="height: 74vh; overflow: auto" @update:show="requestClose">
     <div class="popup-safe form-wrap">
       <div class="pop-head">
         <span>{{ summaryMode ? '写小结' : '记一笔' }}<span v-if="eventId && threadTitle()" class="muted"> · {{ threadTitle() }}</span></span>
-        <van-button size="small" plain round @click="emit('update:show', false)">关闭</van-button>
+        <van-button size="small" plain round @click="requestClose(false)">关闭</van-button>
       </div>
       <div v-if="summaryMode" class="muted" style="margin: 0 2px 8px">自由发挥 —— 想到什么写什么,写多写少都行,随时可以再补</div>
 
@@ -177,7 +196,10 @@ async function save() {
         <van-button size="small" plain round @click="more = true">修改时间</van-button>
       </div>
 
-      <van-button type="primary" round block style="margin-top: 14px" @click="save">{{ summaryMode ? '记下小结' : '记一笔' }}</van-button>
+      <!-- 保存栏吸底:内容再长、键盘弹出时按钮都在弹层可见区底部 -->
+      <div class="save-bar">
+        <van-button type="primary" round block :loading="saving" loading-text="保存中…" @click="save">{{ summaryMode ? '记下小结' : '记一笔' }}</van-button>
+      </div>
       <VocabQuickCreate v-model:show="showKindCreate" type="kind" @created="onVocabCreated" />
       <VocabQuickCreate v-model:show="showTriggerCreate" type="trigger" @created="onVocabCreated" />
       <VocabManage v-model:show="showManage" :scope="manageScope" />
@@ -196,6 +218,7 @@ async function save() {
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 2px; }
 .tag-chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 13px; font-size: 12px; color: var(--text-2); }
 .tag-chip.active { border-color: var(--brand); color: var(--brand); font-weight: 600; background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.save-bar { position: sticky; bottom: 0; z-index: 2; margin-top: 14px; padding: 8px 0 4px; background: var(--van-popup-background, var(--van-background-2)); border-radius: 12px; }
 .attach-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 2px 0; }
 .attach-th { position: relative; aspect-ratio: 1/1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
 .attach-th img { width: 100%; height: 100%; object-fit: cover; display: block; }

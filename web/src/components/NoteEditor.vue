@@ -2,7 +2,8 @@
 // 记录二次编辑:新值生效,旧值进 edits 修订历史 —— 改变要有记录
 // 编辑能力与创建细节对齐:内容/类型/触发源/时间;thought 可改挂靠对象与线索,entry 可改挂其他线索(选错线索时移过去)
 import { computed, reactive, ref, watch } from 'vue';
-import { showFailToast, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { confirmDiscard } from '../lib/dirty-guard.js';
 import { useEventStore } from '../stores/event.js';
 import { useThoughtStore } from '../stores/thought.js';
 import { useSubjectStore } from '../stores/subject.js';
@@ -129,8 +130,24 @@ watch(
       });
     }
     showHistory.value = false;
+    // 打开时的快照:关闭前据此判断有没有改动
+    baseline = JSON.stringify(form);
   }
 );
+let baseline = null;
+const isDirty = () => baseline !== null && JSON.stringify(form) !== baseline;
+// 关闭前脏检测(0.9.24)
+let closing = null;
+async function requestClose(v) {
+  if (v) return emit('update:show', true);
+  if (closing) return;
+  closing = confirmDiscard(isDirty, { confirm: showConfirmDialog, message: '关闭后这次修改会丢失。确定不保存就关闭?' });
+  const ok = await closing;
+  closing = null;
+  if (ok) emit('update:show', false);
+}
+// 保存进行中锁定按钮:快速连点不会重复写修订历史
+const saving = ref(false);
 
 const edits = () => (props.thought || props.entry)?.edits || [];
 
@@ -153,6 +170,8 @@ function onQuickCreated(row) {
 const showGuide = ref(false);
 
 async function save() {
+  if (saving.value) return;
+  saving.value = true;
   try {
     const at = fromLocalInput(form.at) || undefined;
     if (isEntry()) {
@@ -181,16 +200,18 @@ async function save() {
     emit('update:show', false);
   } catch (e) {
     showFailToast(e.message);
+  } finally {
+    saving.value = false;
   }
 }
 </script>
 
 <template>
-  <van-popup :show="show" position="bottom" round style="height: 86vh; overflow: auto" @update:show="emit('update:show', $event)">
+  <van-popup :show="show" position="bottom" round style="height: 86vh; overflow: auto" @update:show="requestClose">
     <div class="popup-safe form-wrap">
       <div class="pop-head">
         <span>修改记录</span>
-        <van-button size="small" plain round @click="emit('update:show', false)">关闭</van-button>
+        <van-button size="small" plain round @click="requestClose(false)">关闭</van-button>
       </div>
 
       <van-field v-model="form.content" type="textarea" rows="3" autosize placeholder="修改后的内容 *" />
@@ -262,7 +283,10 @@ async function save() {
         </div>
       </div>
 
-      <van-button type="primary" round block style="margin-top: 14px" @click="save">保存修改</van-button>
+      <!-- 保存栏吸底:内容再长、键盘弹出时按钮都在弹层可见区底部 -->
+      <div class="save-bar">
+        <van-button type="primary" round block :loading="saving" loading-text="保存中…" @click="save">保存修改</van-button>
+      </div>
       <QuickCreate v-model:show="showQuickCreate" :type="quickCreateType" @created="onQuickCreated" />
       <VocabQuickCreate v-model:show="showKindCreate" type="kind" @created="(row) => (form.kind = row.name)" />
       <VocabQuickCreate v-model:show="showTriggerCreate" type="trigger" @created="(row) => (form.triggerKind = row.name)" />
@@ -289,6 +313,7 @@ async function save() {
 .history-item { padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .history-item:last-child { border-bottom: 0; }
 .history-text { font-size: 13px; color: var(--text-2); margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
+  .save-bar { position: sticky; bottom: 0; z-index: 2; margin-top: 14px; padding: 8px 0 4px; background: var(--van-popup-background, var(--van-background-2)); border-radius: 12px; }
   .attach-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 2px 0; }
   .attach-th { position: relative; aspect-ratio: 1/1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
   .attach-th img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: pointer; }

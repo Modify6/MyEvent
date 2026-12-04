@@ -6,6 +6,7 @@ import { initLogger } from './lib/logger.js';
 import { isNative, applyNativeSafeArea } from './lib/native.js';
 import { migrateLegacyKeys } from './auth/local.js';
 import './styles/main.css';
+import { installViewportVars } from './lib/viewport.js';
 
 // MyTime 时期 localStorage key → myevent.* 一次性迁移
 migrateLegacyKeys();
@@ -31,6 +32,9 @@ applyTheme();
 window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', applyTheme);
 
 initLogger();
+
+// 软键盘感知:底部弹层不被键盘盖住(0.9.24)
+installViewportVars();
 
 // 数据安全:请求持久化存储 —— 浏览器不再因磁盘紧张自动回收 IndexedDB(被拒仅记日志,不阻塞)
 navigator.storage?.persist?.().then?.((ok) => {
