@@ -1,7 +1,7 @@
 <script setup>
 // 图片编辑器:一次编辑一张(旋转 90°/裁切 方形·自由/所见即所得预览),多文件自动成队列
 // 应用 = 旋转 canvas → 裁切映射 → calcTargetSize 压缩(1280/JPEG0.82);跳过 = 沿用默认压缩
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { showFailToast } from 'vant';
 import { calcTargetSize, readAsImage, rotatedSize } from '../lib/image.js';
 
@@ -13,6 +13,7 @@ const emit = defineEmits(['confirm', 'update:show']);
 
 const stageRef = ref(null);
 const wrapRef = ref(null);
+const imgRef = ref(null);
 const previewUrl = ref('');
 const rotation = ref(0);
 const mode = ref('free'); // 'free' | 'square'
@@ -62,16 +63,26 @@ async function loadCurrent() {
   if (!file) return;
   rotation.value = 0;
   srcImg = await readAsImage(file);
+  buildPreview(); // 预览图 load 事件触发 onImgLoad → 测量 + 初始化裁切框
+}
+// 0.9.25:等预览图真正加载完再测量。此前在 nextTick 就测量,大图解码慢时拿到的是
+// 上一张的尺寸,裁切框只落在图片局部;现在按舞台可用空间算出显示尺寸并显式写死,
+// 图片尽量铺满舞台(原来限高半屏,四周一圈黑边)
+function fitToStage() {
+  const s = stageRef.value?.getBoundingClientRect();
+  const img = imgRef.value;
+  if (!s?.width || !img?.naturalWidth) return false;
+  const k = Math.min((s.width - 16) / img.naturalWidth, (s.height - 16) / img.naturalHeight);
+  disp.value = { w: Math.max(1, Math.floor(img.naturalWidth * k)), h: Math.max(1, Math.floor(img.naturalHeight * k)) };
+  return true;
+}
+async function onImgLoad() {
+  if (!fitToStage()) return;
   await nextTick();
-  buildPreview();
-  await nextTick();
-  measure();
   mode.value === 'square' ? initCropSquare() : initCropFree();
 }
-function measure() {
-  const r = wrapRef.value?.getBoundingClientRect();
-  if (r && r.width) disp.value = { w: r.width, h: r.height };
-  if (crop.value.w === 0) (mode.value === 'square' ? initCropSquare : initCropFree)();
+function onStageResize() {
+  if (srcImg) onImgLoad();
 }
 
 watch(
@@ -91,12 +102,13 @@ watch(
 
 async function rotate(delta) {
   rotation.value = (rotation.value + delta + 360) % 360;
+  // 旋转后预览图重新加载,onImgLoad 会按新显示尺寸把裁切框重置
   buildPreview();
-  await nextTick();
-  // 旋转后重新测量,裁切框按新显示尺寸重置为居中
-  measure();
-  (mode.value === 'square' ? initCropSquare : initCropFree)();
 }
+
+// 舞台尺寸变化(转屏/键盘)时重新适配
+onMounted(() => window.addEventListener('resize', onStageResize));
+onUnmounted(() => window.removeEventListener('resize', onStageResize));
 
 function switchMode(m) {
   mode.value = m;
@@ -206,7 +218,7 @@ function skip() {
   nextInQueue();
 }
 function resetCrop() {
-  measure();
+  fitToStage();
   (mode.value === 'square' ? initCropSquare : initCropFree)();
 }
 </script>
@@ -221,7 +233,7 @@ function resetCrop() {
 
       <div class="ed-stage" ref="stageRef">
         <div class="ed-imgwrap" ref="wrapRef">
-          <img :src="previewUrl" class="ed-img" draggable="false" alt="" />
+          <img ref="imgRef" :src="previewUrl" class="ed-img" :style="{ width: disp.w + 'px', height: disp.h + 'px' }" draggable="false" alt="" @load="onImgLoad" />
           <div v-if="!peek" class="ed-crop" :style="cropStyle" @pointerdown="onBoxDown($event, 'box')">
             <span class="ed-h tl" @pointerdown.stop="onBoxDown($event, 'tl')" />
             <span class="ed-h tr" @pointerdown.stop="onBoxDown($event, 'tr')" />
@@ -253,7 +265,7 @@ function resetCrop() {
 .pop-head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
 .ed-stage { flex: 1; display: flex; align-items: center; justify-content: center; background: #14161c; border-radius: 12px; overflow: hidden; min-height: 0; }
 .ed-imgwrap { position: relative; line-height: 0; max-width: 100%; max-height: 100%; }
-.ed-img { max-width: 100%; max-height: 52vh; object-fit: contain; display: block; user-select: none; -webkit-user-select: none; }
+.ed-img { object-fit: contain; display: block; user-select: none; -webkit-user-select: none; }
 /* 亮边框+三分线:深色舞台上也能一眼分清「框内保留/框外裁掉」(纯压暗在暗底上不可辨) */
 .ed-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55); border: 1.5px solid rgba(255, 255, 255, 0.92); cursor: move; touch-action: none; }
 .ed-crop::before { content: ''; position: absolute; inset: 0; pointer-events: none;
