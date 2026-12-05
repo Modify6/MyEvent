@@ -20,6 +20,103 @@ import ChartDonut from '../components/charts/ChartDonut.vue';
 import HeatCalendar from '../components/charts/HeatCalendar.vue';
 import HeatGrid from '../components/charts/HeatGrid.vue';
 import ChartLines from '../components/charts/ChartLines.vue';
+import ChartStackBars from '../components/charts/ChartStackBars.vue';
+import { useFolderStore } from '../stores/folder.js';
+import { useCatalogStore } from '../stores/catalog.js';
+import { useCheckinStore } from '../stores/checkin.js';
+import { kindStatus, reflection, checkinCorrelation, trendCsv } from '../lib/stats.js';
+import { copyText } from '../lib/clipboard.js';
+import { showToast } from 'vant';
+
+const folderStore = useFolderStore();
+const catalog = useCatalogStore();
+const checkinStore = useCheckinStore();
+
+// —— 0.9.28 ——
+const HANDLE_PARTS = [
+  { key: 'pending', label: '未处理', color: STATS_COLORS.pending },
+  { key: 'done', label: '已处理', color: STATS_COLORS.done },
+  { key: 'issue', label: '有问题', color: STATS_COLORS.issue },
+];
+// 自定义日期区间
+const showCal = ref(false);
+const customRange = ref(null);
+const minCalDate = new Date(Date.now() - 3 * 365 * DAY);
+const rangeOpts = computed(() => [...RANGES, { key: 'custom', label: customRange.value ? '自定义 ✓' : '自定义' }]);
+function pickRange(k) {
+  selDay.value = null;
+  if (k === 'custom') showCal.value = true;
+  else rangeKey.value = k;
+}
+function onCalConfirm(v) {
+  showCal.value = false;
+  customRange.value = { start: v[0].getTime(), end: v[1].getTime() };
+  rangeKey.value = 'custom';
+}
+// 类型 × 状态
+const kindSt = computed(() => kindStatus(curRecords.value));
+// 反思深度:小结与修改
+const refl = computed(() => reflection(events.value, eventStore.entries, records.value));
+// 与每日签到关联(只看范围内有签到的日子)
+const corr = computed(() => {
+  const cs = checkinStore.active.filter((c) => {
+    const t = dayjs(c.date).valueOf();
+    return t >= range.value.start && t < range.value.end;
+  });
+  return { ...checkinCorrelation(records.value, cs), inRange: cs.length };
+});
+// 导出趋势明细 CSV:优先系统分享,不支持则下载
+async function exportCsv() {
+  const csv = trendCsv(trend.value);
+  const name = `myevent-统计-${scopeName.value}-${labels.value[0]}_${labels.value[labels.value.length - 1]}.csv`.replace(/[\\/:*?"<>|]/g, '_');
+  const file = new File([csv], name, { type: 'text/csv' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'MyEvent 统计' });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  showToast('已导出 CSV');
+}
+// AI 解读:把统计摘要做成提示词,复制后发给任意 AI(与线索页 AI 盘点同一套用法)
+const showAi = ref(false);
+const aiAnswer = ref('');
+const aiPrompt = computed(() => {
+  const t = refl.value.totals;
+  const ag = ageData.value.map((x) => `${x.label} ${x.count}`).join('、');
+  const top = (list, n = 5) => (list.length ? list.slice(0, n).map((x) => `${x.label}(${x.count})`).join('、') : '无');
+  return [
+    `# 我的记录统计解读请求`,
+    `范围:${scopeName.value},${labels.value[0]} ~ ${labels.value[labels.value.length - 1]}。统计对象是我在一个个人记录 App 里记下的「过程记录」和「随手记」,每条可以标记为未处理/已处理/有问题。`,
+    `## 总量`,
+    `- 期内新增记录 ${added.value} 条,已处理 ${done.value} 次,标记有问题 ${issue.value} 次;新开线索 ${newEvents.value} 条,日均 ${avgPerDay.value} 条,${activeDays.value}/${days.value} 天有记录`,
+    `- 期末未处理存量 ${statusNow.value.pending} 条(期初 ${statusStart.value.pending} 条);账龄:${ag}`,
+    `- 处理耗时中位数 ${fmtDays(dur.value.median)},平均 ${fmtDays(dur.value.avg)},7 天内处理占 ${dur.value.within7Pct ?? '—'}%`,
+    `- 进行中线索 ${threadAge.value.list.length} 条,已开中位数 ${fmtDays(threadAge.value.median)},开了超 30 天 ${threadAge.value.over30} 条,14 天没动静 ${threadAge.value.idle14} 条`,
+    `## 分布`,
+    `- 记录最多的事件:${top(rankBy(curRecords.value, 'event', { events: eventStore.events }))}`,
+    `- 记录最多的对象:${top(rankBy(curRecords.value, 'subject', { subjects: subjectStore.subjects }))}`,
+    `- 类型分布:${top(kindDist.value)}`,
+    `- 触发源:${top(rankBy(curRecords.value, 'trigger'))}`,
+    `- 最活跃时段:${peakHour.value >= 0 ? peakHour.value + ' 时' : '—'},最活跃星期:${peakWd.value >= 0 ? WD[peakWd.value] : '—'}`,
+    `- 反思情况:${t.events} 条线索有记录,其中 ${t.withSummary} 条写过小结(共 ${t.summaries} 篇),记录被修改过 ${t.edits} 次;没写过小结、记录最多的:${top(refl.value.noSummary, 5)}`,
+    corr.value.inRange ? `- 每日签到(${corr.value.inRange} 天)——按情绪的日均记录:${corr.value.mood.map((x) => `${x.label} ${x.count} 条/天(${x.days} 天)`).join('、')};按睡眠:${corr.value.sleep.map((x) => `${x.label} ${x.count} 条/天(${x.days} 天)`).join('、')}` : `- (这段时间没有每日签到数据)`,
+    `## 请你做`,
+    `1. 指出 3 个最值得注意的模式或问题(例如某类记录持续积压、某些线索只记流水从不小结、状态与记录量的关系),要引用上面的数字`,
+    `2. 给出 3 条具体可执行的下一步建议,不要泛泛而谈`,
+    `3. 用简洁的中文分点回答,总长不超过 400 字`,
+  ].join('\n');
+});
+async function copyPrompt() {
+  await copyText(aiPrompt.value);
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -88,7 +185,7 @@ const allRecords = computed(() => buildRecords({ events: eventStore.events, entr
 const records = computed(() => buildRecords({ events: eventStore.events, entries: eventStore.entries, thoughts: thoughtStore.thoughts }, scope.value));
 const events = computed(() => scopeEvents(eventStore.events, scope.value));
 
-const range = computed(() => resolveRange(rangeKey.value, records.value));
+const range = computed(() => resolveRange(rangeKey.value, records.value, Date.now(), customRange.value));
 const prevRange = computed(() => {
   const { start, end } = range.value;
   const span = end - start;
@@ -142,13 +239,17 @@ const rankOpts = [
   { key: 'subject', label: '对象' },
   { key: 'kind', label: '类型' },
   { key: 'trigger', label: '触发源' },
+  { key: 'folder', label: '文件夹' },
+  { key: 'category', label: '分类' },
 ];
 const rankData = computed(() =>
-  rankBy(curRecords.value, rankDim.value, { events: eventStore.events, subjects: subjectStore.subjects }).slice(0, rankDim.value === 'event' || rankDim.value === 'subject' ? 10 : 8)
+  rankBy(curRecords.value, rankDim.value, { events: eventStore.events, subjects: subjectStore.subjects, folders: folderStore.folders, categories: catalog.categories }).slice(0, ['event', 'subject', 'folder', 'category'].includes(rankDim.value) ? 10 : 8)
 );
+const rankDrill = { event: '/events/', subject: '/subjects/', folder: '/events/', category: '/events/' };
 function onRankSelect(x) {
-  if (!x.id) return;
-  router.push(rankDim.value === 'event' ? `/events/${x.id}` : `/subjects/${x.id}`);
+  if (!x.id || !(rankDim.value in rankDrill)) return;
+  // 文件夹/分类下钻到事件页(事件页自带按文件夹/分类筛选)
+  router.push(rankDim.value === 'event' ? `/events/${x.id}` : rankDim.value === 'subject' ? `/subjects/${x.id}` : '/events');
 }
 const handleDist = computed(() =>
   ['pending', 'done', 'issue'].map((k) => ({ label: k === 'pending' ? '未处理' : k === 'done' ? '已处理' : '有问题', count: statusNow.value[k] || 0, color: STATS_COLORS[k] }))
@@ -212,9 +313,10 @@ const cmpSeries = computed(() =>
     <div class="page-head">
       <span class="back" @click="router.back()">‹ 返回</span>
       <h1>统计</h1>
-      <van-button size="small" plain round icon="replay" @click="clearScope">重置</van-button>
+      <van-button size="small" plain round icon="down" @click="exportCsv">导出</van-button>
+      <van-button size="small" plain round icon="smile-o" @click="showAi = true">AI 解读</van-button>
     </div>
-    <div class="page-sub">{{ scopeName }} · {{ curRecords.length }} 条记录 · {{ labels.length > 1 ? labels[0] + ' ~ ' + labels[labels.length - 1] : '' }}</div>
+    <div class="page-sub">{{ scopeName }} · {{ curRecords.length }} 条记录 · {{ labels.length ? (labels.length > 1 ? labels[0] + ' ~ ' + labels[labels.length - 1] : labels[0]) : '' }}</div>
 
     <!-- 范围:全部 / 事件 / 对象 -->
     <div class="seg scope-seg">
@@ -223,7 +325,7 @@ const cmpSeries = computed(() =>
       <button :class="{ active: scopeType === 'subject' }" @click="openPicker('subject')">{{ scopeType === 'subject' ? '对象 ✓' : '按对象' }}</button>
     </div>
     <div class="seg">
-      <button v-for="r in RANGES" :key="r.key" :class="{ active: rangeKey === r.key }" @click="rangeKey = r.key; selDay = null">{{ r.label }}</button>
+      <button v-for="r in rangeOpts" :key="r.key" :class="{ active: rangeKey === r.key }" @click="pickRange(r.key)">{{ r.label }}</button>
     </div>
 
     <!-- KPI -->
@@ -374,7 +476,50 @@ const cmpSeries = computed(() =>
           <button v-for="o in rankOpts" :key="o.key" :class="{ active: rankDim === o.key }" @click="rankDim = o.key">{{ o.label }}</button>
         </div>
         <ChartHBars :items="rankData" :limit="10" @select="onRankSelect" />
-        <div class="muted foot">{{ rankDim === 'event' || rankDim === 'subject' ? '点一项可进入详情' : '' }}</div>
+        <div class="muted foot">{{ rankDim === 'folder' || rankDim === 'category' ? '按线索所在的文件夹 / 分类归属' : rankDrill[rankDim] ? '点一项可进入详情' : '' }}</div>
+      </div>
+
+      <!-- 类型 × 状态 -->
+      <div class="card">
+        <div class="section-title"><span>类型 × 处理状态</span><span class="muted">哪种记录最容易积压</span></div>
+        <ChartStackBars :items="kindSt" :parts="HANDLE_PARTS" note="x" :limit="8" />
+      </div>
+
+      <!-- 反思深度 -->
+      <div class="card">
+        <div class="section-title"><span>小结与修改</span><span class="muted">线索有没有回头看过</span></div>
+        <template v-if="refl.totals.events">
+          <div class="peaks">
+            <div><b>{{ refl.totals.withSummary }}/{{ refl.totals.events }}</b><span>写过小结的线索</span></div>
+            <div><b>{{ refl.totals.summaries }}</b><span>小结篇数</span></div>
+            <div><b>{{ refl.totals.edits }}</b><span>记录修改次数</span></div>
+          </div>
+          <div class="sub-label">记录最多的线索 <span class="muted">记录 / 小结 / 修改</span></div>
+          <div v-for="x in refl.list.slice(0, 6)" :key="x.id" class="age-row" @click="router.push(`/events/${x.id}`)">
+            <span class="lb">{{ x.title }}</span>
+            <span class="muted num">{{ x.count }} / <em v-if="!x.summary">{{ x.summary }}</em><template v-else>{{ x.summary }}</template> / {{ x.edits }}</span>
+          </div>
+          <div v-if="refl.noSummary.length" class="muted foot">有记录但没写过小结的线索共 {{ refl.noSummary.length }} 条 · 点可进详情</div>
+        </template>
+        <div v-else class="muted foot">这个范围内还没有线索记录</div>
+      </div>
+
+      <!-- 与每日签到 -->
+      <div class="card" v-if="corr.inRange">
+        <div class="section-title"><span>状态与记录</span><span class="muted">按每日签到对照</span></div>
+        <div class="sub-label">按情绪 <span class="muted">日均记录数 · 有签到 {{ corr.inRange }} 天</span></div>
+        <ChartHBars :items="corr.mood" :limit="5" color="#7c4dff" />
+        <div class="notes-line">
+          <span v-for="x in corr.mood" :key="x.label">{{ x.label }} {{ x.count }} 条/天 · {{ x.days }} 天{{ x.issue ? ` · 有问题 ${x.issue} 次` : '' }}</span>
+        </div>
+        <template v-if="corr.sleep.length">
+          <div class="sub-label">按睡眠时长</div>
+          <ChartHBars :items="corr.sleep" :limit="4" color="#4f6ef7" />
+          <div class="notes-line">
+            <span v-for="x in corr.sleep" :key="x.label">{{ x.label }} {{ x.count }} 条/天 · {{ x.days }} 天</span>
+          </div>
+        </template>
+        <div class="muted foot">样本少时波动大,仅作参考;这里只看相关,不代表因果</div>
       </div>
 
       <!-- 构成 -->
@@ -388,6 +533,25 @@ const cmpSeries = computed(() =>
         <ChartHBars :items="kindDist" :limit="8" color="#7c4dff" />
       </div>
     </template>
+
+    <!-- 自定义日期区间 -->
+    <van-calendar v-model:show="showCal" type="range" allow-same-day :min-date="minCalDate" color="#4f6ef7" @confirm="onCalConfirm" />
+
+    <!-- AI 解读 -->
+    <van-popup :show="showAi" position="bottom" round style="height: 86vh; overflow: auto" @update:show="showAi = $event">
+      <div class="popup-safe picker">
+        <div class="pop-head">
+          <span>🤖 AI 统计解读</span>
+          <van-button size="small" plain round @click="showAi = false">关闭</van-button>
+        </div>
+        <div class="step">① 提示词已按当前统计生成(可改)——复制后发给任意 AI</div>
+        <van-field v-model="aiPrompt" type="textarea" rows="8" autosize class="mono" />
+        <van-button type="primary" size="small" round icon="records" block style="margin-top: 8px" @click="copyPrompt">复制提示词</van-button>
+        <div class="step">② 把 AI 的回答粘贴到下面,可复制留存</div>
+        <van-field v-model="aiAnswer" type="textarea" rows="6" autosize placeholder="粘贴 AI 的解读…" />
+        <van-button v-if="aiAnswer.trim()" plain round block icon="description" @click="copyText(aiAnswer, { silent: false })">复制回答</van-button>
+      </div>
+    </van-popup>
 
     <!-- 范围选择弹层 -->
     <van-popup :show="showPicker" position="bottom" round style="max-height: 76vh" @update:show="showPicker = $event">
@@ -410,7 +574,7 @@ const cmpSeries = computed(() =>
 
 <style scoped>
 .back { font-size: 22px; color: var(--text-2); line-height: 1; padding-right: 10px; }
-.page-head { justify-content: flex-start; gap: 4px; }
+.page-head { justify-content: flex-start; gap: 4px; flex-wrap: wrap; }
 .page-head h1 { flex: 1; }
 .scope-seg button.on { color: var(--brand); }
 .kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
@@ -452,6 +616,10 @@ const cmpSeries = computed(() =>
 .age-row em { font-style: normal; color: #ef4444; }
 .warn-num { color: #ef4444; }
 .peaks > div { min-width: 0; }
+.num { font-variant-numeric: tabular-nums; flex: none; }
+.step { font-size: 12px; color: var(--text-2); margin: 10px 2px 6px; }
+.mono :deep(.van-field__control) { font-size: 12px; line-height: 1.6; }
+.notes-line { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--text-3); margin-top: 4px; }
 .cmp-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; }
 .tag-chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-chip.active { font-weight: 600; background: color-mix(in srgb, var(--brand) 8%, transparent); }

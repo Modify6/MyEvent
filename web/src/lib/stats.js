@@ -45,6 +45,7 @@ export function buildRecords({ events, entries, thoughts }, scope = { type: 'all
       subjectIds,
       kind: en.kind === 'summary' ? '小结' : '过程记录',
       text: String(en.content || ''),
+      editCount: (en.edits || []).length,
       triggerKind: en.triggerKind || '',
     });
   }
@@ -67,6 +68,7 @@ export function buildRecords({ events, entries, thoughts }, scope = { type: 'all
       kind: t.kind || '想法',
       triggerKind: parseTrigger(t.source),
       text: String(t.content || ''),
+      editCount: (t.edits || []).length,
     });
   }
   return recs.sort((a, b) => b.at - a.at);
@@ -95,7 +97,8 @@ export function statusTimeline(rec) {
 }
 
 // 时间范围 [start, end):「全部」取最早记录当天(无记录则近 30 天)
-export function resolveRange(kind, records = [], now = Date.now()) {
+export function resolveRange(kind, records = [], now = Date.now(), custom = null) {
+  if (kind === 'custom' && custom?.start && custom?.end && custom.end >= custom.start) return { start: dayjs(custom.start).startOf('day').valueOf(), end: dayjs(custom.end).startOf('day').add(1, 'day').valueOf() };
   const end = dayjs(now).add(1, 'day').startOf('day').valueOf();
   const byDays = { '7d': 7, '30d': 30, '90d': 90 };
   if (byDays[kind]) return { start: end - byDays[kind] * DAY, end };
@@ -205,8 +208,10 @@ export function dailyCounts(records) {
 }
 
 // 维度排行:事件 / 对象 / 类型 / 触发源
-export function rankBy(records, dim, { events = [], subjects = [] } = {}) {
+export function rankBy(records, dim, { events = [], subjects = [], folders = [], categories = [] } = {}) {
   const evName = new Map(events.map((e) => [e.id, e.title]));
+  const evOf = new Map(events.map((e) => [e.id, e]));
+  const optName = (list, id) => list.find((x) => x.id === id)?.name || '(已删除)';
   const sjName = new Map(subjects.map((s) => [s.id, s.name]));
   const map = new Map();
   const add = (id, label, r) => {
@@ -221,6 +226,12 @@ export function rankBy(records, dim, { events = [], subjects = [] } = {}) {
     } else if (dim === 'subject') {
       for (const sid of r.subjectIds) add(sid, sjName.get(sid) || '(已删除)', r);
       if (!r.subjectIds.length) add('', '未关联对象', r);
+    } else if (dim === 'folder' || dim === 'category') {
+      // 文件夹/分类挂在线索上:一条记录的线索没归类时归入「未分类」
+      const ev = evOf.get(r.eventId);
+      const id = ev ? (dim === 'folder' ? ev.folderId : ev.categoryId) || '' : '';
+      const name = dim === 'folder' ? '未放入文件夹' : '未分类';
+      add(id, id ? optName(dim === 'folder' ? folders : categories, id) : name, r);
     } else if (dim === 'kind') add(r.kind, r.kind, r);
     else if (r.triggerKind) add(r.triggerKind, r.triggerKind, r);
   }
@@ -367,4 +378,72 @@ export function compareSeries(records, buckets, dim, ids, { events = [], subject
       values: buckets.map((b) => rs.filter((r) => r.at >= b.start && r.at < b.end).length),
     };
   });
+}
+
+// —— 0.9.28 ——
+// 类型 × 状态:每种记录的未处理/已处理/有问题(按当前状态)
+export function kindStatus(records) {
+  const map = new Map();
+  for (const r of records) {
+    const cur = map.get(r.kind) || { label: r.kind, pending: 0, done: 0, issue: 0 };
+    cur[r.status] = (cur[r.status] || 0) + 1;
+    map.set(r.kind, cur);
+  }
+  return [...map.values()].map((x) => ({ ...x, count: x.pending + x.done + x.issue })).sort((a, b) => b.count - a.count);
+}
+
+// 反思深度:每条线索的记录数 / 小结数 / 修改次数
+export function reflection(events, entries, allRecords) {
+  const list = events.map((e) => {
+    const rs = allRecords.filter((r) => r.type === 'entry' && r.eventId === e.id);
+    return { id: e.id, title: e.title, count: rs.length, summary: rs.filter((r) => r.kind === '小结').length, edits: sum(rs, (r) => r.editCount || 0) };
+  });
+  const withRecords = list.filter((x) => x.count > 0);
+  const totals = {
+    events: withRecords.length,
+    withSummary: withRecords.filter((x) => x.summary > 0).length,
+    summaries: sum(withRecords, (x) => x.summary),
+    edits: sum(withRecords, (x) => x.edits),
+    records: sum(withRecords, (x) => x.count),
+  };
+  const noSummary = withRecords.filter((x) => x.summary === 0).sort((a, b) => b.count - a.count);
+  return { list: withRecords.sort((a, b) => b.count - a.count), totals, noSummary };
+}
+
+// 与每日签到关联:按情绪 / 按睡眠分档,看当天的记录数与「标记有问题」次数
+export const MOOD_ORDER = ['😫', '😕', '😐', '🙂', '😄'];
+export function checkinCorrelation(records, checkins) {
+  const dayKey = (t) => dayjs(t).format('YYYY-MM-DD');
+  const byDay = {};
+  const day = (t) => (byDay[dayKey(t)] = byDay[dayKey(t)] || { n: 0, issue: 0 });
+  for (const r of records) day(r.at).n++;
+  for (const r of records) for (const x of statusTimeline(r)) if (x.to === 'issue') day(x.at).issue++;
+  // count = 日均记录数(条形长度);total = 记录总数
+  const mk = (label, list) => {
+    const days = list.length;
+    const n = sum(list, (c) => byDay[c.date]?.n || 0);
+    const issue = sum(list, (c) => byDay[c.date]?.issue || 0);
+    return { id: label, label, days, total: n, issue, count: days ? +(n / days).toFixed(1) : 0 };
+  };
+  const sleepOf = (c) => (c.sleepMin ? c.sleepMin / 60 : null);
+  return {
+    days: checkins.length,
+    mood: MOOD_ORDER.map((m) => mk(m, checkins.filter((c) => c.mood === m))).filter((x) => x.days > 0),
+    sleep: [
+      mk('不足 6 小时', checkins.filter((c) => sleepOf(c) != null && sleepOf(c) < 6)),
+      mk('6~7 小时', checkins.filter((c) => sleepOf(c) != null && sleepOf(c) >= 6 && sleepOf(c) < 7)),
+      mk('7~8 小时', checkins.filter((c) => sleepOf(c) != null && sleepOf(c) >= 7 && sleepOf(c) < 8)),
+      mk('8 小时以上', checkins.filter((c) => sleepOf(c) != null && sleepOf(c) >= 8)),
+    ].filter((x) => x.days > 0),
+  };
+}
+
+// 趋势明细导出为 CSV(带 BOM,Excel 可直接打开)
+export function trendCsv(trend) {
+  const esc = (v) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = [['时间', '新增记录', '已处理', '标记有问题', '新开线索', '期末未处理存量'], ...trend.map((x) => [x.label, x.added, x.done, x.issue, x.newEvents, x.pending])];
+  return '\ufeff' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }

@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import {
   buildRecords, scopeEvents, statusTimeline, resolveRange, makeBuckets, buildTrend, statusAt, timeDist, dailyCounts, rankBy, delta, DAY,
   aging, durationSummary, handleDurations, durationBy, fmtDays, openThreadAges, weekdayHourMatrix, compareSeries,
+  kindStatus, reflection, checkinCorrelation, trendCsv,
 } from '../src/lib/stats.js';
 
 const d = (s, h = 10) => dayjs(s).hour(h).minute(0).second(0).valueOf();
@@ -95,6 +96,14 @@ describe('范围与分桶', () => {
     const r = buildRecords(all);
     expect(resolveRange('all', r, now).start).toBe(d0('2026-11-01'));
     expect(resolveRange('all', [], now).start).toBe(d0('2026-10-12'));
+  });
+  it('自定义区间:含首尾两天;只选同一天也可用', () => {
+    const c = { start: d0('2026-11-03'), end: d0('2026-11-05') };
+    const r = resolveRange('custom', [], d('2026-11-10'), c);
+    expect(r).toEqual({ start: d0('2026-11-03'), end: d0('2026-11-06') });
+    expect(resolveRange('custom', [], d('2026-11-10'), { start: d0('2026-11-05'), end: d0('2026-11-05') })).toEqual({ start: d0('2026-11-05'), end: d0('2026-11-06') });
+    // 没选完整则回落到默认规则(等同「全部」)
+    expect(resolveRange('custom', [], d('2026-11-10'), null).start).toBe(d0('2026-10-12'));
   });
   it('≤92 天按日,更长按月', () => {
     expect(makeBuckets({ start: d('2026-11-01'), end: d('2026-11-08') }).length).toBe(7);
@@ -193,5 +202,48 @@ describe('0.9.27 处理效率', () => {
     const b = makeBuckets({ start: d0('2026-11-02'), end: d0('2026-11-08') });
     const cs = compareSeries(r, b, 'event', ['e2'], { events });
     expect(cs).toEqual([{ id: 'e2', label: '线索二', values: [0, 0, 1, 0, 0, 0] }]); // t2 在 11-08,范围外
+  });
+});
+
+describe('0.9.28 统计扩展', () => {
+  const r = buildRecords(all);
+  it('排行:文件夹 / 分类(线索没归类归入「未放入文件夹」「未分类」)', () => {
+    const evs = [...events, { id: 'e9', title: '带归类', subjectIds: [], folderId: 'f1', categoryId: 'c1', startAt: d('2026-11-05'), createdAt: d('2026-11-05') }];
+    const ens = [...entries, { id: 'f', eventId: 'e9', kind: 'record', content: '归', at: d('2026-11-05'), createdAt: d('2026-11-05'), handleStatus: 'pending' }];
+    const rr = buildRecords({ events: evs, entries: ens, thoughts });
+    const opts = { events: evs, folders: [{ id: 'f1', name: '工作' }], categories: [{ id: 'c1', name: '研发' }] };
+    expect(rankBy(rr, 'folder', opts).map((x) => [x.label, x.count])).toEqual([['未放入文件夹', 6], ['工作', 1]]); // 6 条的线索都没放文件夹
+    expect(rankBy(rr, 'category', opts).map((x) => [x.label, x.count])).toEqual([['未分类', 6], ['研发', 1]]);
+  });
+  it('类型 × 状态', () => {
+    expect(kindStatus(r)).toEqual([
+      { label: '过程记录', pending: 2, done: 1, issue: 0, count: 3 },
+      // 数量相同的按首次出现顺序(记录集按时间倒序)
+      { label: '疑问', pending: 1, done: 0, issue: 0, count: 1 },
+      { label: '想法', pending: 1, done: 0, issue: 0, count: 1 },
+      { label: '小结', pending: 0, done: 1, issue: 0, count: 1 },
+    ]);
+  });
+  it('小结与修改:每条线索的记录/小结/修改,没写过小结的另列', () => {
+    const rf = reflection(scopeEvents(events), entries, r);
+    expect(rf.totals).toEqual({ events: 2, withSummary: 1, summaries: 1, edits: 0, records: 4 });
+    expect(rf.list.map((x) => [x.title, x.count, x.summary])).toEqual([['线索一', 3, 1], ['线索二', 1, 0]]);
+    expect(rf.noSummary.map((x) => x.title)).toEqual(['线索二']);
+  });
+  it('与签到对照:按情绪 / 睡眠的日均记录数', () => {
+    const cs = [
+      { date: '2026-11-02', mood: '😐', sleepMin: 420 },
+      { date: '2026-11-09', mood: '😄', sleepMin: 500 },
+    ];
+    const c = checkinCorrelation(r, cs);
+    expect(c.days).toBe(2);
+    expect(c.mood.map((x) => [x.label, x.count, x.total, x.days])).toEqual([['😐', 1, 1, 1], ['😄', 0, 0, 1]]);
+    expect(c.sleep.map((x) => [x.label, x.count])).toEqual([['7~8 小时', 1], ['8 小时以上', 0]]); // 420 分钟 = 7 小时
+  });
+  it('CSV:带 BOM、表头、每桶一行,含逗号的值加引号', () => {
+    const tr = buildTrend(r, scopeEvents(events), makeBuckets({ start: d0('2026-11-02'), end: d0('2026-11-04') }));
+    const csv = trendCsv([{ ...tr[0], label: 'a,b' }, tr[1]]);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.slice(1).split(String.fromCharCode(13, 10))).toEqual(['时间,新增记录,已处理,标记有问题,新开线索,期末未处理存量', '"a,b",1,1,0,0,1', '11/3,1,0,0,0,2']);
   });
 });
