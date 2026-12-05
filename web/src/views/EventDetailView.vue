@@ -245,6 +245,7 @@ async function removeThread() {
       <div class="btn-row">
         <van-button type="primary" size="small" round icon="edit" @click="showNote = true">记一笔</van-button>
         <van-button plain type="primary" size="small" round icon="notes-o" @click="showSummary = true">写小结</van-button>
+        <van-button plain size="small" round icon="chart-trending-o" @click="router.push(`/stats?event=${eid}`)">统计</van-button>
         <van-button plain size="small" round icon="description" @click="exportMd">导出</van-button>
         <van-button plain type="warning" size="small" round icon="smile-o" @click="showAi = true">AI 盘点</van-button>
       </div>

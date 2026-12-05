@@ -202,6 +202,7 @@ async function removeSubject() {
       <van-button size="small" plain round type="primary" icon="edit" @click="showEvent = true">记事件</van-button>
       <van-button size="small" plain round type="primary" icon="chat-o" @click="showThought = true">记一笔</van-button>
       <van-button size="small" plain round type="primary" icon="aim" @click="showPred = true">做预判</van-button>
+      <van-button size="small" plain round icon="chart-trending-o" @click="router.push(`/stats?subject=${sid}`)">统计</van-button>
       <van-button size="small" plain round type="warning" icon="smile-o" @click="showAi = true">AI 盘点</van-button>
     </div>
     <div class="hint-line hint-brand seg-explain">

@@ -115,6 +115,7 @@ const showFolderManage = ref(false);
     <div class="page-head">
       <h1>事件</h1>
       <div class="head-btns">
+        <van-button size="small" plain round icon="chart-trending-o" @click="router.push('/stats')">统计</van-button>
         <van-button size="small" plain round icon="setting-o" @click="showFolderManage = true">管理</van-button>
         <van-button size="small" round type="primary" icon="plus" @click="showNew = true">新线索</van-button>
       </div>

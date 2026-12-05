@@ -11,6 +11,7 @@ import ReviewView from './views/ReviewView.vue';
 import SearchView from './views/SearchView.vue';
 import SettingsView from './views/SettingsView.vue';
 import TrashView from './views/TrashView.vue';
+import StatsView from './views/StatsView.vue';
 
 // 页面保持静态导入：原生 WebView 内动态 import 的 chunk 加载不可靠（MyTime 教训）。
 const router = createRouter({
@@ -26,6 +27,7 @@ const router = createRouter({
     { path: '/predictions/:id', name: 'prediction-detail', component: PredictionDetailView },
     { path: '/rules', name: 'rules', component: RulesView },
     { path: '/review', name: 'review', component: ReviewView },
+    { path: '/stats', name: 'stats', component: StatsView },
     { path: '/search', name: 'search', component: SearchView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/trash', name: 'trash', component: TrashView },
