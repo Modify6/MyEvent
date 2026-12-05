@@ -234,3 +234,137 @@ export function delta(a, b) {
 }
 
 export const sum = (arr, f = (x) => x) => arr.reduce((s, x) => s + f(x), 0);
+
+// —— 0.9.27 处理效率 ——
+// 某条记录在时刻 t 的状态
+export function stateOf(rec, t) {
+  if ((rec.createdAt || 0) > t) return null;
+  let s = 'pending';
+  for (const x of statusTimeline(rec)) {
+    if (x.at <= t) s = x.to;
+    else break;
+  }
+  return s;
+}
+
+// 未处理账龄:时刻 t 仍未处理的记录,按「放了多久」分档
+export const AGE_BUCKETS = [
+  { key: 'd3', label: '3 天内', max: 3, color: '#22c55e' },
+  { key: 'd7', label: '4~7 天', max: 7, color: '#f59e0b' },
+  { key: 'd30', label: '8~30 天', max: 30, color: '#f97316' },
+  { key: 'over', label: '超过 30 天', max: Infinity, color: '#ef4444' },
+];
+export function aging(records, t) {
+  const n = { d3: 0, d7: 0, d30: 0, over: 0 };
+  for (const r of records) {
+    if (stateOf(r, t) !== 'pending') continue;
+    const age = (t - r.createdAt) / DAY;
+    n[age <= 3 ? 'd3' : age <= 7 ? 'd7' : age <= 30 ? 'd30' : 'over']++;
+  }
+  return AGE_BUCKETS.map((b) => ({ key: b.key, label: b.label, color: b.color, count: n[b.key] }));
+}
+
+// 处理耗时:每次「进入未处理 → 处理完成」的时长(天);旧数据回落 创建→handledAt
+export function handleDurations(records) {
+  const out = [];
+  for (const r of records) {
+    const tl = statusTimeline(r);
+    if (tl.length === 1) {
+      if (r.status === 'done') out.push(Math.max(0, ((r.handledAt || r.updatedAt || r.createdAt) - r.createdAt) / DAY));
+      continue;
+    }
+    let since = r.createdAt;
+    for (const x of tl) {
+      if (x.to === 'done') {
+        out.push(Math.max(0, (x.at - since) / DAY));
+        since = null;
+      } else if (x.to === 'pending') since = x.at;
+    }
+  }
+  return out;
+}
+const DUR_BUCKETS = [
+  { label: '当天', max: 1 },
+  { label: '1~3 天', max: 3 },
+  { label: '3~7 天', max: 7 },
+  { label: '7~30 天', max: 30 },
+  { label: '超 30 天', max: Infinity },
+];
+const quantile = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null);
+// 中位数:偶数个取中间两值的平均
+const median = (sorted) => (sorted.length ? (sorted.length % 2 ? sorted[sorted.length >> 1] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : null);
+export const fmtDays = (d) => (d == null ? '—' : d < 1 ? `${Math.max(1, Math.round(d * 24))} 小时` : `${d < 10 ? d.toFixed(1) : Math.round(d)} 天`);
+// 汇总:中位数 / 平均 / 分布 / 7 天内处理占比
+export function durationSummary(records) {
+  const list = handleDurations(records).sort((a, b) => a - b);
+  const within7 = list.filter((d) => d <= 7).length;
+  return {
+    n: list.length,
+    median: median(list),
+    avg: list.length ? sum(list) / list.length : null,
+    p90: quantile(list, 0.9),
+    within7Pct: list.length ? Math.round((within7 / list.length) * 100) : null,
+    // 各档互斥:每段耗时只落进第一个满足的档
+    dist: DUR_BUCKETS.map((b, i) => ({ label: b.label, count: list.filter((d) => d <= b.max && (i === 0 || d > DUR_BUCKETS[i - 1].max)).length })),
+  };
+}
+
+// 各事件/对象的处理耗时中位数(至少 2 次处理才列出)
+export function durationBy(records, dim, { events = [], subjects = [] } = {}) {
+  const groups = new Map();
+  for (const r of records) {
+    const keys = dim === 'event' ? (r.eventId ? [r.eventId] : []) : r.subjectIds;
+    for (const k of keys) groups.set(k, [...(groups.get(k) || []), r]);
+  }
+  const nameOf = (id) => (dim === 'event' ? events.find((e) => e.id === id)?.title : subjects.find((s) => s.id === id)?.name) || '(已删除)';
+  return [...groups.entries()]
+    .map(([id, rs]) => {
+      const s = durationSummary(rs);
+      return { id, label: nameOf(id), median: s.median, n: s.n };
+    })
+    .filter((x) => x.n >= 2 && x.median != null)
+    .sort((a, b) => a.median - b.median)
+    .slice(0, 8);
+}
+
+// 进行中线索的年龄:开了多久、多久没新记录
+export function openThreadAges(events, entries, now = Date.now()) {
+  const lastOf = {};
+  for (const en of entries) {
+    if (en.deleted) continue;
+    lastOf[en.eventId] = Math.max(lastOf[en.eventId] || 0, en.at || 0);
+  }
+  const list = events
+    .filter((e) => (e.threadState || 'open') === 'open')
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      age: Math.max(0, (now - (e.startAt || e.createdAt)) / DAY),
+      idle: Math.max(0, (now - Math.max(lastOf[e.id] || 0, e.updatedAt || 0, e.startAt || 0)) / DAY),
+    }))
+    .sort((a, b) => b.age - a.age);
+  const ages = list.map((x) => x.age).sort((a, b) => a - b);
+  return { list, median: median(ages), over30: ages.filter((a) => a > 30).length, idle14: list.filter((x) => x.idle >= 14).length };
+}
+
+// 星期 × 小时热力(周一起始)
+export function weekdayHourMatrix(records) {
+  const m = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const r of records) {
+    const d = dayjs(r.at);
+    m[(d.day() + 6) % 7][d.hour()]++;
+  }
+  return m;
+}
+
+// 多线对比:若干事件/对象各自每桶的新增数
+export function compareSeries(records, buckets, dim, ids, { events = [], subjects = [] } = {}) {
+  return ids.map((id) => {
+    const rs = records.filter((r) => (dim === 'event' ? r.eventId === id : r.subjectIds.includes(id)));
+    return {
+      id,
+      label: (dim === 'event' ? events.find((e) => e.id === id)?.title : subjects.find((s) => s.id === id)?.name) || '(已删除)',
+      values: buckets.map((b) => rs.filter((r) => r.at >= b.start && r.at < b.end).length),
+    };
+  });
+}

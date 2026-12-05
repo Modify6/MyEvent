@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import dayjs from 'dayjs';
 import {
   buildRecords, scopeEvents, statusTimeline, resolveRange, makeBuckets, buildTrend, statusAt, timeDist, dailyCounts, rankBy, delta, DAY,
+  aging, durationSummary, handleDurations, durationBy, fmtDays, openThreadAges, weekdayHourMatrix, compareSeries,
 } from '../src/lib/stats.js';
 
 const d = (s, h = 10) => dayjs(s).hour(h).minute(0).second(0).valueOf();
@@ -132,5 +133,65 @@ describe('时间分布 / 排行', () => {
   it('环比', () => {
     expect(delta(12, 10)).toEqual({ diff: 2, pct: 20 });
     expect(delta(3, 0).pct).toBeNull();
+  });
+});
+
+describe('0.9.27 处理效率', () => {
+  const r = buildRecords(all);
+  it('账龄:时刻 t 仍未处理的按放了多久分档', () => {
+    const t = d0('2026-11-10');
+    const a = aging(r, t);
+    // 期末未处理:a(11-02)、c(11-04)、t1(11-07)、t2(11-08);b、x 已处理
+    // a 放了 7.67 天 → 落入 8~30 天档;各档互斥不累计
+    expect(a.map((x) => [x.key, x.count])).toEqual([['d3', 2], ['d7', 1], ['d30', 1], ['over', 0]]);
+    expect(aging(r, d0('2026-12-20')).find((x) => x.key === 'over').count).toBe(4);
+  });
+  it('处理耗时:b 2 天多、x 1 天;小结/分布/7 天内占比', () => {
+    const s = durationSummary(r);
+    expect(s.n).toBe(2);
+    // 中位数:x 1.125 天、b 1.5 天 → 平均 1.3125
+    expect(s.median).toBeCloseTo(1.3125, 5);
+    expect(s.within7Pct).toBe(100);
+    expect(s.dist.map((x) => x.count)).toEqual([0, 2, 0, 0, 0]); // 各档互斥
+    expect(fmtDays(0.3)).toBe('7 小时');
+    expect(fmtDays(2.5)).toBe('2.5 天');
+    expect(fmtDays(null)).toBe('—');
+  });
+  it('重开后再次处理会各计一次', () => {
+    const rec = { id: 'q', at: d0('2026-11-01') + 3600000, createdAt: d0('2026-11-01') + 3600000, status: 'done', statusHistory: [], handledAt: null, updatedAt: null, eventId: 'e2', subjectIds: [], kind: '过程记录', triggerKind: '' };
+    rec.statusHistory = [
+      { at: d0('2026-11-02'), from: 'pending', to: 'done' }, { at: d0('2026-11-03'), from: 'done', to: 'pending' }, { at: d0('2026-11-07'), from: 'pending', to: 'done' },
+    ];
+    expect(handleDurations([rec]).map((x) => Math.round(x))).toEqual([1, 4]);
+  });
+  it('各事件的处理耗时中位数,不足 2 次不列,从快到慢', () => {
+    const by = durationBy(r, 'event', { events });
+    expect(by.map((x) => [x.label, x.n])).toEqual([['线索一', 2]]);
+    expect(durationBy(r, 'subject', { subjects: [{ id: 's1', name: '张三' }] })).toEqual([{ id: 's1', label: '张三', median: 1.3125, n: 2 }]);
+  });
+  it('进行中线索的年龄:开了多久、多久没记录', () => {
+    const evs = [
+      { id: 'e1', title: '老', startAt: d0('2026-09-01'), updatedAt: d0('2026-09-01') },
+      { id: 'e2', title: '新', startAt: d0('2026-11-05'), updatedAt: d0('2026-11-05'), threadState: 'done' },
+      { id: 'e3', title: '中', startAt: d0('2026-10-20'), updatedAt: d0('2026-11-08') },
+    ];
+    const ens = [{ eventId: 'e1', at: d0('2026-09-03') }, { eventId: 'e2', at: d0('2026-11-06') }];
+    const a = openThreadAges(evs, ens, d0('2026-11-10'));
+    expect(a.list.map((x) => x.title)).toEqual(['老', '中']);
+    expect(a.list[0]).toMatchObject({ age: 70, idle: 68 });
+    expect(a.list[1]).toMatchObject({ age: 21, idle: 2 });
+    expect(a).toMatchObject({ median: 45.5, over30: 1, idle14: 1 });
+  });
+  it('星期 × 小时热力', () => {
+    const m = weekdayHourMatrix(r);
+    expect(m.length).toBe(7);
+    expect(m.flat().reduce((s, x) => s + x, 0)).toBe(6);
+    expect(m[0][8]).toBe(1); // a:周一 8 点
+    expect(m[6][6]).toBe(1); // x:周日 6 点
+  });
+  it('多线对比:各序列每桶新增数', () => {
+    const b = makeBuckets({ start: d0('2026-11-02'), end: d0('2026-11-08') });
+    const cs = compareSeries(r, b, 'event', ['e2'], { events });
+    expect(cs).toEqual([{ id: 'e2', label: '线索二', values: [0, 0, 1, 0, 0, 0] }]); // t2 在 11-08,范围外
   });
 });

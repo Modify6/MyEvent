@@ -16,7 +16,7 @@ const totals = computed(() => props.labels.map((_, i) => props.series.reduce((s,
 const topV = computed(() => {
   const raw = Math.max(1, ...totals.value);
   const p = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((v) => v >= raw) || raw;
+  return [1, 2, 4, 5, 10].map((m) => m * p).find((v) => v >= raw) || raw;
 });
 const ih = computed(() => props.height - P.t - P.b);
 const barW = computed(() => slot.value * 0.62);
