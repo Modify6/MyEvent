@@ -89,7 +89,7 @@ const JSON_DEFAULTS = {
 
 export const JSON_COLS = {
   events: ['subjectIds', 'review', 'statusHistory', 'aliases'],
-  mergeLogs: ['sourceRow', 'targetRow', 'movedIds'],
+  mergeLogs: ['sourceRow', 'targetRow', 'movedIds', 'origSubjects'],
   subjects: ['tags', 'topReasons'],
   thoughts: ['edits', 'statusHistory'],
   predictions: ['basis', 'criteria', 'result', 'lockSnapshot'],

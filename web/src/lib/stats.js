@@ -28,7 +28,7 @@ export function buildRecords({ events, entries, thoughts }, scope = { type: 'all
   };
   const recs = [];
   for (const en of entries) {
-    if (en.deleted) continue;
+    if (en.deleted || en.system === 'merge') continue; // 合并说明是系统记录,不计入统计
     const ev = evOf.get(en.eventId);
     const subjectIds = ev?.subjectIds || [];
     if (!inScope(en.eventId, subjectIds)) continue;
@@ -345,7 +345,7 @@ export function durationBy(records, dim, { events = [], subjects = [] } = {}) {
 export function openThreadAges(events, entries, now = Date.now()) {
   const lastOf = {};
   for (const en of entries) {
-    if (en.deleted) continue;
+    if (en.deleted || en.system === 'merge') continue; // 合并说明是系统记录,不计入统计
     lastOf[en.eventId] = Math.max(lastOf[en.eventId] || 0, en.at || 0);
   }
   const list = events

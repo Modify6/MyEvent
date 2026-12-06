@@ -1,6 +1,12 @@
 <script setup>
 // 对象列表:按类型分文件夹抽屉 + 排序切换 + 页内关键词
 import { computed, ref } from 'vue';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { useBulk } from '../lib/bulk.js';
+import { applyMerge } from '../lib/merge.js';
+import BulkBar from '../components/BulkBar.vue';
+import BulkMoveSheet from '../components/BulkMoveSheet.vue';
+import MergeSheet from '../components/MergeSheet.vue';
 import { useRouter } from 'vue-router';
 import { useSubjectStore } from '../stores/subject.js';
 import { useEventStore } from '../stores/event.js';
@@ -23,6 +29,55 @@ const predictionStore = usePredictionStore();
 const folderStore = useFolderStore();
 const showForm = ref(false);
 const showManage = ref(false);
+// 多选模式(0.9.30):对象合并 / 移到文件夹 / 删除
+const bulk = useBulk();
+const showMerge = ref(false);
+const showBulkFolder = ref(false);
+const visibleIds = computed(() => drawers.value.flatMap((g) => g.list.map((s) => s.id)));
+const allSel = computed(() => visibleIds.value.length > 0 && visibleIds.value.every((id) => bulk.has(id)));
+function onRowClick(s) {
+  if (bulk.on.value) bulk.toggle(s.id);
+  else router.push(`/subjects/${s.id}`);
+}
+const mergeItems = computed(() => bulk.ids.value.map((id) => store.byId(id)).filter(Boolean));
+const sjActions = computed(() => [
+  { key: 'merge', label: '合并', icon: 'merge', disabled: bulk.ids.value.length < 2 },
+  { key: 'move', label: '移动', icon: 'exchange' },
+  { key: 'remove', label: '删除', icon: 'delete-o', danger: true },
+]);
+async function onMergeConfirm({ targetId, sourceIds }) {
+  const target = store.byId(targetId);
+  const sources = sourceIds.map((id) => store.byId(id)).filter(Boolean);
+  try {
+    await applyMerge('subject', sources, target, { events: eventStore.events, thoughts: thoughtStore.thoughts, predictions: predictionStore.predictions });
+    showSuccessToast(`已把 ${sources.length} 个对象并入「${target.name}」,可撤销`);
+    bulk.exit();
+    router.push(`/subjects/${targetId}`);
+  } catch (e) {
+    showFailToast(e.message);
+  }
+}
+async function bulkMoveFolder(folderId) {
+  for (const id of bulk.ids.value) await folderStore.moveItem('subject', id, folderId);
+  showSuccessToast(`已移动 ${bulk.ids.value.length} 个对象`);
+  bulk.exit();
+}
+async function bulkRemove() {
+  const n = bulk.ids.value.length;
+  try {
+    await showConfirmDialog({ title: `删除选中的 ${n} 个对象?`, message: '对象会进回收站,可以恢复。' });
+  } catch {
+    return;
+  }
+  for (const id of bulk.ids.value) await store.remove(id);
+  showSuccessToast(`已删除 ${n} 个对象`);
+  bulk.exit();
+}
+function onBulkAction(key) {
+  if (key === 'merge') showMerge.value = true;
+  else if (key === 'move') showBulkFolder.value = true;
+  else if (key === 'remove') bulkRemove();
+}
 const showMove = ref(false);
 const moveTarget = ref(null);
 function openMove(s) {
@@ -99,10 +154,11 @@ const typeStyle = (s) => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'bulk-mode': bulk.on.value }">
     <div class="page-head">
       <h1>对象</h1>
       <div class="head-btns">
+        <van-button size="small" plain round :icon="bulk.on.value ? 'success' : 'checked'" @click="bulk.toggleMode()">{{ bulk.on.value ? '完成' : '多选' }}</van-button>
         <van-button size="small" plain round icon="setting-o" @click="showManage = true">管理</van-button>
         <van-button size="small" round type="primary" icon="plus" @click="showForm = true">新建</van-button>
       </div>
@@ -132,7 +188,8 @@ const typeStyle = (s) => {
         :open="isOpen(g.key)"
         @toggle="toggleDrawer(g.key)"
       >
-        <div v-for="s in g.list" :key="s.id" class="subj-line" @click="router.push(`/subjects/${s.id}`)">
+        <div v-for="s in g.list" :key="s.id" class="subj-line" @click="onRowClick(s)">
+          <van-checkbox v-if="bulk.on.value" :model-value="bulk.has(s.id)" class="bulk-ck" @click.stop="bulk.toggle(s.id)" />
           <div class="avatar" :style="avatarStyle(s)">{{ s.name.slice(0, 1) }}</div>
           <div class="row-main">
             <div class="row-title">
@@ -158,6 +215,9 @@ const typeStyle = (s) => {
       <van-button type="primary" round block @click="showForm = true">创建第一个对象</van-button>
     </div>
 
+    <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="个对象" :actions="sjActions" @action="onBulkAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <MergeSheet v-model:show="showMerge" kind="subject" :items="mergeItems" @confirm="onMergeConfirm" />
+    <BulkMoveSheet v-model:show="showBulkFolder" mode="folder" @pick="bulkMoveFolder" />
     <SubjectForm v-model:show="showForm" />
     <FolderManage v-model:show="showManage" scope="subject" />
     <MoveToFolder

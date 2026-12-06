@@ -15,7 +15,10 @@ import { useBulk } from '../lib/bulk.js';
 import BulkBar from '../components/BulkBar.vue';
 import BulkCategorySheet from '../components/BulkCategorySheet.vue';
 import BulkMoveSheet from '../components/BulkMoveSheet.vue';
-import { showConfirmDialog, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { applyMerge } from '../lib/merge.js';
+import MergeSheet from '../components/MergeSheet.vue';
+import { useThoughtStore } from '../stores/thought.js';
 import { fmtDate } from '../lib/time.js';
 import { avatarColor } from '../lib/display.js';
 import { THREAD_STATE_META } from '../lib/domain.js';
@@ -25,6 +28,7 @@ const store = useEventStore();
 const subjectStore = useSubjectStore();
 const catalog = useCatalogStore();
 const folderStore = useFolderStore();
+const thoughtStore = useThoughtStore();
 const showNew = ref(false);
 const showManage = ref(false);
 // 多选模式(0.9.29):批量改分类 / 移到文件夹 / 删除
@@ -62,7 +66,30 @@ function onBulkAction(key) {
   if (key === 'category') showBulkCat.value = true;
   else if (key === 'move') showBulkFolder.value = true;
   else if (key === 'remove') bulkRemove();
+  else if (key === 'merge') showMerge.value = true;
 }
+// 合并(0.9.30):多选 2 条以上线索 → 并到其中一条;每个源存备份,可撤销
+const showMerge = ref(false);
+const mergeItems = computed(() => bulk.ids.value.map((id) => store.byId(id)).filter(Boolean));
+const evActions = computed(() => [
+  { key: 'category', label: '改分类', icon: 'label-o' },
+  { key: 'move', label: '移动', icon: 'exchange' },
+  { key: 'merge', label: '合并', icon: 'merge', disabled: bulk.ids.value.length < 2 },
+  { key: 'remove', label: '删除', icon: 'delete-o', danger: true },
+]);
+async function onMergeConfirm({ targetId, sourceIds }) {
+  const target = store.byId(targetId);
+  const sources = sourceIds.map((id) => store.byId(id)).filter(Boolean);
+  try {
+    const logs = await applyMerge('event', sources, target, { entries: store.entries, thoughts: thoughtStore.thoughts });
+    showSuccessToast(`已把 ${logs.length} 条线索并入「${target.title}」,可撤销`);
+    bulk.exit();
+    router.push(`/events/${targetId}`);
+  } catch (e) {
+    showFailToast(e.message);
+  }
+}
+
 // 软收尾:默认只看进行中;完结/搁置/有问题的线索沉到对应过滤里,过程全保留
 const stateOf = (e) => e.threadState || 'open';
 const stateFilter = ref('open');
@@ -214,7 +241,8 @@ const showFolderManage = ref(false);
       <van-button v-if="stateFilter === 'open' && !store.threads.length" type="primary" round block @click="showNew = true">创建第一条线索</van-button>
     </div>
 
-    <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="条线索" :actions="[{ key: 'category', label: '改分类', icon: 'label-o' }, { key: 'move', label: '移动', icon: 'exchange' }, { key: 'remove', label: '删除', icon: 'delete-o', danger: true }]" @action="onBulkAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="条线索" :actions="evActions" @action="onBulkAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <MergeSheet v-model:show="showMerge" kind="event" :items="mergeItems" @confirm="onMergeConfirm" />
     <BulkCategorySheet v-model:show="showBulkCat" :allow-follow="false" @pick="bulkSetCategory" />
     <BulkMoveSheet v-model:show="showBulkFolder" mode="folder" @pick="bulkMoveFolder" />
     <EventComposer v-model:show="showNew" @saved="router.push(`/events/${$event.id}`)" />

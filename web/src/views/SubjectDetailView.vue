@@ -156,6 +156,7 @@ async function removeSubject() {
         <van-icon name="delete-o" size="20" color="var(--text-3)" @click="removeSubject" />
       </span>
     </div>
+    <div v-if="subject.aliases?.length" class="muted alias-line">曾用名:{{ subject.aliases.join('、') }}</div>
 
     <!-- 当前观点快照 -->
     <div class="card">
@@ -336,4 +337,5 @@ async function removeSubject() {
 .big-stat { font-size: 32px; font-weight: 800; color: var(--brand); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .big-stat small { font-size: 16px; }
 .row-center { display: flex; justify-content: center; }
+.alias-line { font-size: 12px; margin: -4px 2px 8px; }
 </style>

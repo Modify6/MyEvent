@@ -26,12 +26,12 @@ const sections = computed(() => {
     {
       key: 'subjects',
       label: '对象',
-      items: lim(subjectStore.active.filter((s) => hit(s.name) || hit(s.currentView) || (s.tags || []).some(hit)).map((s) => ({ id: s.id, text: s.name, sub: s.type, to: `/subjects/${s.id}` }))),
+      items: lim(subjectStore.active.filter((s) => hit(s.name) || hit(s.currentView) || (s.tags || []).some(hit) || (s.aliases || []).some(hit)).map((s) => ({ id: s.id, text: s.name, sub: s.type, to: `/subjects/${s.id}` }))),
     },
     {
       key: 'events',
       label: '事件',
-      items: lim(eventStore.active.filter((e) => hit(e.title) || hit(e.fact)).map((e) => ({ id: e.id, text: e.title, sub: '线索', to: `/events/${e.id}` }))),
+      items: lim(eventStore.active.filter((e) => hit(e.title) || hit(e.fact) || (e.aliases || []).some(hit)).map((e) => ({ id: e.id, text: e.title, sub: '线索', to: `/events/${e.id}` }))),
     },
     {
       key: 'entries',

@@ -4,7 +4,8 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import dayjs from 'dayjs';
-import { showConfirmDialog, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { undoMerge } from '../lib/merge.js';
 import { useEventStore } from '../stores/event.js';
 import { useThoughtStore } from '../stores/thought.js';
 import { useSubjectStore } from '../stores/subject.js';
@@ -66,6 +67,24 @@ const timeline = computed(() => {
 const showEditor = ref(false);
 const editItem = ref(null);
 const showActions = ref(false);
+// 合并说明(系统记录)与撤销(0.9.30)
+const sheetActions = computed(() =>
+  editItem.value?.raw?.system === 'merge'
+    ? [{ name: '撤销合并', key: 'undoMerge' }, { name: '删除', key: 'remove', color: 'var(--danger)' }]
+    : [
+        { name: '编辑', key: 'edit' },
+        { name: '标记处理', key: 'handle' },
+        { name: '删除', key: 'remove', color: 'var(--danger)' },
+      ]
+);
+async function doUndoMerge(it) {
+  try {
+    const r = await undoMerge(it.raw.mergeLogId);
+    showSuccessToast(`已撤销合并,${r.restored} 条记录已挪回${r.skipped ? `(${r.skipped} 条期间已删除,保持删除)` : ''}`);
+  } catch (e) {
+    showFailToast(e.message);
+  }
+}
 // 多选模式(0.9.29):对本线索下的记录批量改分类 / 移到别的线索 / 删除
 const { bulk, showCat, showMove, setCategory, moveTo, onAction } = useRecordBulk();
 const visibleIds = computed(() => tlShown.value.map((it) => it.raw.id));
@@ -91,6 +110,12 @@ function cancelPress() {
 function onItemClick(e, it) {
   if (bulk.on.value) {
     bulk.toggle(it.raw.id);
+    return;
+  }
+  // 合并说明是系统记录:不进编辑,直接给「撤销合并」菜单
+  if (it.raw?.system === 'merge') {
+    editItem.value = it;
+    showActions.value = true;
     return;
   }
   if (pressFired) {
@@ -254,6 +279,7 @@ async function removeThread() {
         <span v-for="sid in ev.subjectIds" :key="sid" class="chip" :style="{ '--c': avatarColor(sid) }" @click="router.push(`/subjects/${sid}`)">@ {{ subjectStore.nameOf(sid) }}</span>
       </div>
       <div v-if="ev.fact" class="fact">{{ ev.fact }}</div>
+      <div v-if="ev.aliases?.length" class="muted alias-line">曾用名:{{ ev.aliases.join('、') }}</div>
       <div class="btn-row">
         <van-button type="primary" size="small" round icon="edit" @click="showNote = true">记一笔</van-button>
         <van-button plain type="primary" size="small" round icon="notes-o" @click="showSummary = true">写小结</van-button>
@@ -358,14 +384,10 @@ async function removeThread() {
 
     <van-action-sheet
       v-model:show="showActions"
-      :actions="[
-        { name: '编辑', key: 'edit' },
-        { name: '标记处理', key: 'handle' },
-        { name: '删除', key: 'remove', color: 'var(--danger)' },
-      ]"
+      :actions="sheetActions"
       cancel-text="取消"
       close-on-click-action
-      @select="(a) => (a.key === 'edit' ? openEdit(editItem) : a.key === 'handle' ? openRowHandle(editItem) : removeItem(editItem))"
+      @select="(a) => (a.key === 'edit' ? openEdit(editItem) : a.key === 'handle' ? openRowHandle(editItem) : a.key === 'undoMerge' ? doUndoMerge(editItem) : removeItem(editItem))"
     />
   </div>
   <div v-else class="page"><div class="card"><div class="empty-tip">线索不存在或已删除</div></div></div>
@@ -411,6 +433,7 @@ async function removeThread() {
 .feed-chips { margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; }
 .handle-tag { cursor: pointer; display: inline-flex; }
 .tl-item { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.alias-line { font-size: 12px; margin: -2px 2px 6px; }
 </style>
 
 <style>
@@ -425,4 +448,5 @@ async function removeThread() {
 .row-menu-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .row-more { border-radius: 8px; transition: background 0.15s, color 0.15s; }
 .row-more:active { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--brand); }
+.alias-line { font-size: 12px; margin: -2px 2px 6px; }
 </style>

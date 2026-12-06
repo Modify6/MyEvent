@@ -42,7 +42,7 @@ export const TABLES = {
   images: ['id', 'ownerTable', 'ownerId', 'data', 'w', 'h', 'sort', 'createdAt', 'updatedAt', 'deleted'],
   checkins: ['id', 'date', 'sleepMin', 'mood', 'note', 'createdAt', 'updatedAt', 'deleted'],
   // 合并备份(0.9.30):每次合并一条,用于撤销
-  mergeLogs: ['id', 'kind', 'sourceId', 'targetId', 'sourceRow', 'targetRow', 'movedIds', 'undoneAt', 'createdAt', 'updatedAt', 'deleted'],
+  mergeLogs: ['id', 'kind', 'sourceId', 'targetId', 'sourceRow', 'targetRow', 'movedIds', 'noteId', 'undoneAt', 'createdAt', 'updatedAt', 'deleted'],
 };
 
 const INT_COLS = new Set([
@@ -56,7 +56,7 @@ const INT_COLS = new Set([
 const JSON_COLS = new Set([
   'subjectIds', 'review', 'tags', 'topReasons',
   'basis', 'criteria', 'result', 'lockSnapshot', 'refEvents', 'refPredictions', 'edits', 'statusHistory',
-  'aliases', 'sourceRow', 'targetRow', 'movedIds',
+  'aliases', 'sourceRow', 'targetRow', 'movedIds', 'origSubjects',
 ]);
 
 // 业务表（TABLES 全集）；建表列后缀（核心列 NOT NULL，业务列宽松以便 ALTER 补列语义一致）
