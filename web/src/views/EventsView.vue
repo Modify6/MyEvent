@@ -11,6 +11,11 @@ import EventComposer from '../components/EventComposer.vue';
 import FolderDrawer from '../components/FolderDrawer.vue';
 import FolderManage from '../components/FolderManage.vue';
 import MoveToFolder from '../components/MoveToFolder.vue';
+import { useBulk } from '../lib/bulk.js';
+import BulkBar from '../components/BulkBar.vue';
+import BulkCategorySheet from '../components/BulkCategorySheet.vue';
+import BulkMoveSheet from '../components/BulkMoveSheet.vue';
+import { showConfirmDialog, showSuccessToast } from 'vant';
 import { fmtDate } from '../lib/time.js';
 import { avatarColor } from '../lib/display.js';
 import { THREAD_STATE_META } from '../lib/domain.js';
@@ -22,7 +27,42 @@ const catalog = useCatalogStore();
 const folderStore = useFolderStore();
 const showNew = ref(false);
 const showManage = ref(false);
-
+// 多选模式(0.9.29):批量改分类 / 移到文件夹 / 删除
+const bulk = useBulk();
+const showBulkCat = ref(false);
+const showBulkFolder = ref(false);
+const visibleIds = computed(() => drawersFiltered.value.flatMap((g) => g.list.map((e) => e.id)));
+const allSel = computed(() => visibleIds.value.length > 0 && visibleIds.value.every((id) => bulk.has(id)));
+function onRowClick(e) {
+  if (bulk.on.value) bulk.toggle(e.id);
+  else router.push(`/events/${e.id}`);
+}
+async function bulkSetCategory(cat) {
+  const n = await store.setCategory(bulk.ids.value, cat);
+  showSuccessToast(n ? `已更新 ${n} 条线索的分类` : '分类没有变化');
+  bulk.exit();
+}
+async function bulkMoveFolder(folderId) {
+  for (const id of bulk.ids.value) await folderStore.moveItem('event', id, folderId);
+  showSuccessToast(`已移动 ${bulk.ids.value.length} 条线索`);
+  bulk.exit();
+}
+async function bulkRemove() {
+  const n = bulk.ids.value.length;
+  try {
+    await showConfirmDialog({ title: `删除选中的 ${n} 条线索?`, message: '线索和里面的记录会进回收站,可以恢复。' });
+  } catch {
+    return;
+  }
+  for (const id of bulk.ids.value) await store.remove(id);
+  showSuccessToast(`已删除 ${n} 条线索`);
+  bulk.exit();
+}
+function onBulkAction(key) {
+  if (key === 'category') showBulkCat.value = true;
+  else if (key === 'move') showBulkFolder.value = true;
+  else if (key === 'remove') bulkRemove();
+}
 // 软收尾:默认只看进行中;完结/搁置/有问题的线索沉到对应过滤里,过程全保留
 const stateOf = (e) => e.threadState || 'open';
 const stateFilter = ref('open');
@@ -111,10 +151,11 @@ const showFolderManage = ref(false);
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'bulk-mode': bulk.on.value }">
     <div class="page-head">
       <h1>事件</h1>
       <div class="head-btns">
+        <van-button size="small" plain round :icon="bulk.on.value ? 'success' : 'checked'" @click="bulk.toggleMode()">{{ bulk.on.value ? '完成' : '多选' }}</van-button>
         <van-button size="small" plain round icon="chart-trending-o" @click="router.push('/stats')">统计</van-button>
         <van-button size="small" plain round icon="setting-o" @click="showFolderManage = true">管理</van-button>
         <van-button size="small" round type="primary" icon="plus" @click="showNew = true">新线索</van-button>
@@ -147,7 +188,8 @@ const showFolderManage = ref(false);
       :open="isOpen(g.key)"
       @toggle="toggleDrawer(g.key)"
     >
-      <div v-for="e in g.list" :key="e.id" class="ev-item" @click="router.push(`/events/${e.id}`)">
+      <div v-for="e in g.list" :key="e.id" class="ev-item" @click="onRowClick(e)">
+        <van-checkbox v-if="bulk.on.value" :model-value="bulk.has(e.id)" class="bulk-ck" @click.stop="bulk.toggle(e.id)" />
         <div class="avatar" :style="{ background: `color-mix(in srgb, ${avatarColor(e.id)} 16%, transparent)`, color: avatarColor(e.id) }">{{ e.title.slice(0, 1) }}</div>
           <div class="ev-main">
             <div class="ev-title">
@@ -172,6 +214,9 @@ const showFolderManage = ref(false);
       <van-button v-if="stateFilter === 'open' && !store.threads.length" type="primary" round block @click="showNew = true">创建第一条线索</van-button>
     </div>
 
+    <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="条线索" :actions="[{ key: 'category', label: '改分类', icon: 'label-o' }, { key: 'move', label: '移动', icon: 'exchange' }, { key: 'remove', label: '删除', icon: 'delete-o', danger: true }]" @action="onBulkAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <BulkCategorySheet v-model:show="showBulkCat" :allow-follow="false" @pick="bulkSetCategory" />
+    <BulkMoveSheet v-model:show="showBulkFolder" mode="folder" @pick="bulkMoveFolder" />
     <EventComposer v-model:show="showNew" @saved="router.push(`/events/${$event.id}`)" />
     <FolderManage v-model:show="showFolderManage" scope="event" />
     <MoveToFolder

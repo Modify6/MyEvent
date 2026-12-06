@@ -10,16 +10,19 @@ export const TABLES = {
   categories: ['id', 'name', 'color', 'sort', 'createdAt', 'updatedAt', 'deleted'],
   events: [
     'id', 'title', 'categoryId', 'subjectIds', 'fact', 'status', 'threadState', 'review', 'location', 'note',
-    'startAt', 'endAt', 'reviewedAt', 'ruleId', 'handleNote', 'statusHistory', 'createdAt', 'updatedAt', 'deleted',
+    'startAt', 'endAt', 'reviewedAt', 'ruleId', 'handleNote', 'statusHistory',
+    'folderId', 'mergedInto', 'aliases', // 0.9.29 补:folderId 此前漏同步;mergedInto/aliases 供合并用
+    'createdAt', 'updatedAt', 'deleted',
   ],
   subjects: [
     'id', 'name', 'type', 'tags', 'currentView', 'currentConfidence', 'topReasons', 'biggestRisk',
-    'openQuestions', 'nextReviewAt', 'createdAt', 'updatedAt', 'deleted',
+    'openQuestions', 'nextReviewAt', 'folderId', 'mergedInto', 'aliases', // folderId 此前漏同步
+    'createdAt', 'updatedAt', 'deleted',
   ],
   thoughts: [
     'id', 'subjectId', 'content', 'kind', 'at', 'source', 'confidence', 'basis', 'counter',
     'relatedEventId', 'parentThoughtId', 'relation', 'state', 'edits', 'handleStatus', 'handleNote',
-    'handledAt', 'statusHistory', 'createdAt', 'updatedAt', 'deleted',
+    'handledAt', 'statusHistory', 'categoryId', 'createdAt', 'updatedAt', 'deleted',
   ],
   predictions: [
     'id', 'subjectId', 'content', 'kind', 'madeAt', 'windowStart', 'windowEnd', 'origConfidence',
@@ -32,12 +35,14 @@ export const TABLES = {
   ],
   eventEntries: [
     'id', 'eventId', 'kind', 'content', 'triggerKind', 'triggerNote', 'at', 'edits',
-    'handleStatus', 'handleNote', 'handledAt', 'statusHistory', 'createdAt', 'updatedAt', 'deleted',
+    'handleStatus', 'handleNote', 'handledAt', 'statusHistory', 'categoryId', 'createdAt', 'updatedAt', 'deleted',
   ],
   folders: ['id', 'name', 'color', 'sort', 'scope', 'createdAt', 'updatedAt', 'deleted'],
   vocab: ['id', 'type', 'name', 'color', 'icon', 'sort', 'createdAt', 'updatedAt', 'deleted'],
   images: ['id', 'ownerTable', 'ownerId', 'data', 'w', 'h', 'sort', 'createdAt', 'updatedAt', 'deleted'],
   checkins: ['id', 'date', 'sleepMin', 'mood', 'note', 'createdAt', 'updatedAt', 'deleted'],
+  // 合并备份(0.9.30):每次合并一条,用于撤销
+  mergeLogs: ['id', 'kind', 'sourceId', 'targetId', 'sourceRow', 'targetRow', 'movedIds', 'undoneAt', 'createdAt', 'updatedAt', 'deleted'],
 };
 
 const INT_COLS = new Set([
@@ -51,6 +56,7 @@ const INT_COLS = new Set([
 const JSON_COLS = new Set([
   'subjectIds', 'review', 'tags', 'topReasons',
   'basis', 'criteria', 'result', 'lockSnapshot', 'refEvents', 'refPredictions', 'edits', 'statusHistory',
+  'aliases', 'sourceRow', 'targetRow', 'movedIds',
 ]);
 
 // 业务表（TABLES 全集）；建表列后缀（核心列 NOT NULL，业务列宽松以便 ALTER 补列语义一致）

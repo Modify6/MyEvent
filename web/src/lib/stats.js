@@ -46,6 +46,7 @@ export function buildRecords({ events, entries, thoughts }, scope = { type: 'all
       kind: en.kind === 'summary' ? '小结' : '过程记录',
       text: String(en.content || ''),
       editCount: (en.edits || []).length,
+      categoryId: en.categoryId || '',
       triggerKind: en.triggerKind || '',
     });
   }
@@ -69,6 +70,7 @@ export function buildRecords({ events, entries, thoughts }, scope = { type: 'all
       triggerKind: parseTrigger(t.source),
       text: String(t.content || ''),
       editCount: (t.edits || []).length,
+      categoryId: t.categoryId || '',
     });
   }
   return recs.sort((a, b) => b.at - a.at);
@@ -229,7 +231,8 @@ export function rankBy(records, dim, { events = [], subjects = [], folders = [],
     } else if (dim === 'folder' || dim === 'category') {
       // 文件夹/分类挂在线索上:一条记录的线索没归类时归入「未分类」
       const ev = evOf.get(r.eventId);
-      const id = ev ? (dim === 'folder' ? ev.folderId : ev.categoryId) || '' : '';
+      // 分类:记录单独设过用自己的,否则跟随线索
+      const id = dim === 'category' && r.categoryId ? r.categoryId : ev ? (dim === 'folder' ? ev.folderId : ev.categoryId) || '' : '';
       const name = dim === 'folder' ? '未放入文件夹' : '未分类';
       add(id, id ? optName(dim === 'folder' ? folders : categories, id) : name, r);
     } else if (dim === 'kind') add(r.kind, r.kind, r);

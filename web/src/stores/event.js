@@ -98,7 +98,8 @@ export const useEventStore = defineStore('event', {
       return row;
     },
     // 二次修改过程记录/小结:新值生效,旧值存入 edits 修订历史(改变要有记录)
-    async editEntry(id, { content, triggerKind, triggerNote, at }) {
+    // categoryId(0.9.29):传 undefined 不动;传 '' 恢复跟随线索;传某分类 id 则单独设
+    async editEntry(id, { content, triggerKind, triggerNote, at, categoryId }) {
       const en = this.entries.find((x) => x.id === id && !x.deleted);
       if (!en) throw new Error('记录不存在');
       const text = String(content ?? en.content).trim();
@@ -109,12 +110,56 @@ export const useEventStore = defineStore('event', {
         triggerKind: triggerKind !== undefined ? String(triggerKind || '').trim() : en.triggerKind,
         triggerNote: triggerNote !== undefined ? String(triggerNote).trim() : en.triggerNote,
         at: at ?? en.at,
+        categoryId: categoryId !== undefined ? categoryId : en.categoryId || '',
         edits: [...(en.edits || []), { at: Date.now(), content: en.content, triggerKind: en.triggerKind || '', triggerNote: en.triggerNote || '' }],
       };
       await putRow('eventEntries', next);
       upsertById(this.entries, next);
       logInfo('event', '修改过程记录(已留痕)');
       return next;
+    },
+    // 批量改分类(0.9.29):过程记录可单独设分类,'' = 恢复跟随所属线索;无变化的不写库
+    async setEntryCategory(ids, categoryId) {
+      const want = categoryId || '';
+      let n = 0;
+      for (const id of ids) {
+        const en = this.entries.find((x) => x.id === id && !x.deleted);
+        if (!en || (en.categoryId || '') === want) continue;
+        const next = {
+          ...en,
+          categoryId: want,
+          edits: [...(en.edits || []), { at: Date.now(), content: en.content, triggerKind: en.triggerKind || '', triggerNote: en.triggerNote || '', categoryId: en.categoryId || '' }],
+        };
+        await putRow('eventEntries', next);
+        upsertById(this.entries, next);
+        n++;
+      }
+      if (n) logInfo('event', `批量改记录分类 ×${n}(已留痕)`);
+      return n;
+    },
+    // 线索批量改分类:没单独设分类的记录自动跟随
+    async setCategory(ids, categoryId) {
+      const want = categoryId || '';
+      let n = 0;
+      for (const id of ids) {
+        const ev = this.byId(id);
+        if (!ev || (ev.categoryId || '') === want) continue;
+        const next = { ...ev, categoryId: want, edits: [...(ev.edits || []), { at: Date.now(), categoryId: ev.categoryId || '' }] };
+        await putRow('events', next);
+        upsertById(this.events, next);
+        n++;
+      }
+      if (n) logInfo('event', `批量改线索分类 ×${n}`);
+      return n;
+    },
+    // 批量改挂线索
+    async moveEntries(ids, newEventId) {
+      let n = 0;
+      for (const id of ids) {
+        await this.moveEntry(id, newEventId);
+        n++;
+      }
+      return n;
     },
     // 过程记录改挂线索:选错线索时移到另一条(内容/时间/触发源原样保留,旧值入修订历史)
     async moveEntry(id, newEventId) {

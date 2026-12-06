@@ -21,6 +21,10 @@ import StatusTag from '../components/StatusTag.vue';
 import { kindMeta, parseTrigger, avatarColor } from '../lib/display.js';
 import { fmtDate, fmtTime } from '../lib/time.js';
 import { copyText } from '../lib/clipboard.js';
+import { useRecordBulk } from '../lib/bulk.js';
+import BulkBar from '../components/BulkBar.vue';
+import BulkCategorySheet from '../components/BulkCategorySheet.vue';
+import BulkMoveSheet from '../components/BulkMoveSheet.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -62,13 +66,17 @@ const timeline = computed(() => {
 const showEditor = ref(false);
 const editItem = ref(null);
 const showActions = ref(false);
-let pressTimer = null;
+// 多选模式(0.9.29):对本线索下的记录批量改分类 / 移到别的线索 / 删除
+const { bulk, showCat, showMove, setCategory, moveTo, onAction } = useRecordBulk();
+const visibleIds = computed(() => tlShown.value.map((it) => it.raw.id));
+const allSel = computed(() => visibleIds.value.length > 0 && visibleIds.value.every((id) => bulk.has(id)));let pressTimer = null;
 let pressFired = false;
 function openEdit(it) {
   editItem.value = it;
   showEditor.value = true;
 }
 function startPress(it) {
+  if (bulk.on.value) return; // 多选时长按不弹菜单
   pressFired = false;
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => {
@@ -81,6 +89,10 @@ function cancelPress() {
   clearTimeout(pressTimer);
 }
 function onItemClick(e, it) {
+  if (bulk.on.value) {
+    bulk.toggle(it.raw.id);
+    return;
+  }
   if (pressFired) {
     pressFired = false;
     return;
@@ -219,7 +231,7 @@ async function removeThread() {
 </script>
 
 <template>
-  <div class="page" v-if="ev">
+  <div class="page" v-if="ev" :class="{ 'bulk-mode': bulk.on.value }">
     <div class="page-head">
       <h1 class="head-name">
         <van-icon name="arrow-left" size="20" @click="router.back()" />{{ ev.title }}
@@ -259,6 +271,7 @@ async function removeThread() {
           <van-button plain size="small" round type="primary" @click="openHandle('open')">重新打开</van-button>
           <van-button plain size="small" round @click="openHandle(stateOf(ev))">改结果</van-button>
         </template>
+        <van-button plain size="small" round :icon="bulk.on.value ? 'success' : 'checked'" @click="bulk.toggleMode()">{{ bulk.on.value ? '完成' : '多选' }}</van-button>
       </div>
       <div class="hint-line">记一笔 = 过程中的一个点 · 写小结 = 阶段性回顾 · 完结/搁置/有问题都是标记,随时可改;填了说明会自动记进时间线</div>
     </div>
@@ -281,6 +294,7 @@ async function removeThread() {
           @touchend="cancelPress"
           @contextmenu.prevent
         >
+<van-checkbox v-if="bulk.on.value" :model-value="bulk.has(it.raw.id)" class="bulk-ck" @click.stop="bulk.toggle(it.raw.id)" />
           <div class="tl-kind" :style="kindStyle(it.kind)">{{ kindIcon(it.kind) }}</div>
           <div class="row-main">
             <div class="tl-text">{{ it.content }}</div>
@@ -331,7 +345,10 @@ async function removeThread() {
     <div v-else-if="!timelineFiltered.length" class="card"><div class="empty-tip">{{ timeline.length ? '这个过滤下没有记录' : '还没有过程记录 —— 点「记一笔」开始记录变化过程' }}</div></div>
 
     <ImgPreviewOverlay :show="!!previewState" :images="previewState?.images || []" :start="previewState?.start || 0" @close="previewState = null" />
-    <NoteComposer v-model:show="showNote" :event-id="eid" />
+        <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="条记录" :actions="[{ key: 'category', label: '改分类', icon: 'label-o' }, { key: 'move', label: '移动', icon: 'exchange' }, { key: 'remove', label: '删除', icon: 'delete-o', danger: true }]" @action="onAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <BulkCategorySheet v-model:show="showCat" @pick="setCategory" />
+    <BulkMoveSheet v-model:show="showMove" mode="event" :exclude-id="eid" @pick="moveTo" />
+<NoteComposer v-model:show="showNote" :event-id="eid" />
     <NoteComposer v-model:show="showSummary" :event-id="eid" summary-mode />
     <NoteEditor v-model:show="showEditor" :thought="editItem?.type === 't' ? editItem.raw : null" :entry="editItem?.type === 'e' ? editItem.raw : null" @saved="editItem = null" />
     <ThreadEditor v-model:show="showThreadEditor" :thread="ev" />

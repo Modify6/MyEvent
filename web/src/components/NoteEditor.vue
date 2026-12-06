@@ -4,6 +4,12 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
 import { confirmDiscard } from '../lib/dirty-guard.js';
+import BulkCategorySheet from './BulkCategorySheet.vue';
+import { effectiveCategoryId } from '../lib/bulk.js';
+// 分类(0.9.29):'' = 跟随所属线索;显示生效值,点击可改
+const showCat = ref(false);
+const catEvent = computed(() => eventStore.byId(isEntry() ? props.entry?.eventId : form.eventId));
+const effectiveCat = computed(() => effectiveCategoryId(form, catEvent.value));
 import { useEventStore } from '../stores/event.js';
 import { useThoughtStore } from '../stores/thought.js';
 import { useSubjectStore } from '../stores/subject.js';
@@ -12,6 +18,7 @@ import VocabQuickCreate from './VocabQuickCreate.vue';
 import VocabManage from './VocabManage.vue';
 import AttachGuide from './AttachGuide.vue';
 import { useVocabStore } from '../stores/vocab.js';
+import { useCatalogStore } from '../stores/catalog.js';
 import { useImageStore } from '../stores/image.js';
 import ImageEditor from './ImageEditor.vue';
 import ImgPreviewOverlay from './ImgPreviewOverlay.vue';
@@ -29,6 +36,7 @@ const eventStore = useEventStore();
 const thoughtStore = useThoughtStore();
 const subjectStore = useSubjectStore();
 const vocabStore = useVocabStore();
+const catalog = useCatalogStore();
 const imageStore = useImageStore();
 const showHistory = ref(false);
 // 附件图:已有图可删,可补图(直接入库绑定当前记录);thought/entry 通用
@@ -62,7 +70,7 @@ function previewImages(imgs, idx) {
   preview.value = { images: imgs.map((x) => x.data), start: idx };
 }
 const form = reactive({
-  content: '', kind: '', triggerKind: '', triggerNote: '', at: '',
+  content: '', kind: '', triggerKind: '', triggerNote: '', at: '', categoryId: '',
   subjectId: '', eventId: '',
 });
 
@@ -115,6 +123,7 @@ watch(
         triggerKind: kind,
         triggerNote: note,
         at: toLocalInput(t.at),
+        categoryId: t.categoryId || '',
         subjectId: t.subjectId || '',
         eventId: t.relatedEventId || '',
       });
@@ -125,6 +134,7 @@ watch(
         triggerKind: en.triggerKind || '',
         triggerNote: en.triggerNote || '',
         at: toLocalInput(en.at),
+        categoryId: en.categoryId || '',
         subjectId: '',
         eventId: en.eventId || '',
       });
@@ -179,6 +189,7 @@ async function save() {
         content: form.content,
         triggerKind: isSummary() ? '' : form.triggerKind,
         triggerNote: isSummary() ? '' : form.triggerNote,
+        categoryId: form.categoryId,
         at,
       });
       // 改挂其他线索(选错线索时移过去;与原线索相同则无操作)
@@ -193,6 +204,7 @@ async function save() {
         subjectId: form.subjectId,
         relatedEventId: form.eventId,
         source: buildSource(isSummary() ? '' : form.triggerKind, form.triggerNote),
+        categoryId: form.categoryId,
       });
     }
     showSuccessToast('已修改(原文已存档)');
@@ -215,6 +227,19 @@ async function save() {
       </div>
 
       <van-field v-model="form.content" type="textarea" rows="3" autosize placeholder="修改后的内容 *" />
+
+      <!-- 分类:默认跟随线索,可单独设 -->
+      <div class="block-label row-between">
+        <span>分类</span>
+        <span class="cat-line" @click="showCat = true">
+          <template v-if="effectiveCat">
+            <i class="dot" :style="{ background: catalog.catColor(effectiveCat) }" />{{ catalog.catName(effectiveCat) }}<span v-if="!form.categoryId" class="muted"> · 跟随线索</span>
+          </template>
+          <span v-else class="muted">未分类 · 点击设置</span>
+          <van-icon name="arrow" color="var(--text-3)" />
+        </span>
+      </div>
+      <BulkCategorySheet v-model:show="showCat" :current="form.categoryId" @pick="form.categoryId = $event" />
 
       <!-- 附件图:已有图可删/预览,可补图(3 列网格) -->
       <div v-if="ownerId()" class="attach-grid">
@@ -313,6 +338,9 @@ async function save() {
 .history-item { padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .history-item:last-child { border-bottom: 0; }
 .history-text { font-size: 13px; color: var(--text-2); margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
+
+  .cat-line { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   .save-bar { position: sticky; bottom: 0; z-index: 2; margin-top: 14px; padding: 8px 0 4px; background: var(--van-popup-background, var(--van-background-2)); border-radius: 12px; }
   .attach-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 2px 0; }
   .attach-th { position: relative; aspect-ratio: 1/1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }

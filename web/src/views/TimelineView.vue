@@ -25,6 +25,10 @@ import VocabManage from '../components/VocabManage.vue';
 import StatusTag from '../components/StatusTag.vue';
 import HandleStatusSheet from '../components/HandleStatusSheet.vue';
 import { copyText } from '../lib/clipboard.js';
+import { useRecordBulk } from '../lib/bulk.js';
+import BulkBar from '../components/BulkBar.vue';
+import BulkCategorySheet from '../components/BulkCategorySheet.vue';
+import BulkMoveSheet from '../components/BulkMoveSheet.vue';
 import { HANDLE_STATUSES, HANDLE_STATUS_META } from '../lib/domain.js';
 import { getLastAttach, setLastAttach } from '../auth/local.js';
 import { kindChipStyle, trigChipStyle, parseTrigger, avatarColor } from '../lib/display.js';
@@ -269,13 +273,17 @@ const trig = (src) => parseTrigger(src);
 const showEditor = ref(false);
 const editItem = ref(null);
 const showActions = ref(false);
-let pressTimer = null;
+// 多选模式(0.9.29)
+const { bulk, showCat, showMove, setCategory, moveTo, onAction } = useRecordBulk();
+const visibleIds = computed(() => rendered.value.map((it) => it.raw.id));
+const allSel = computed(() => visibleIds.value.length > 0 && visibleIds.value.every((id) => bulk.has(id)));let pressTimer = null;
 let pressFired = false;
 function openEdit(it) {
   editItem.value = it;
   showEditor.value = true;
 }
 function startPress(it) {
+  if (bulk.on.value) return; // 多选时长按不弹菜单
   pressFired = false;
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => {
@@ -288,6 +296,10 @@ function cancelPress() {
   clearTimeout(pressTimer);
 }
 function onItemClick(e, it) {
+  if (bulk.on.value) {
+    bulk.toggle(it.raw.id);
+    return;
+  }
   if (pressFired) {
     pressFired = false;
     return; // 长按已处理,吞掉紧随的 click
@@ -373,11 +385,12 @@ async function saveCheckin() {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'bulk-mode': bulk.on.value }">
     <div class="page-head">
       <h1>记录</h1>
       <div class="head-icons">
         <SyncDot />
+        <van-icon :name="bulk.on.value ? 'checked' : 'circle'" size="20" @click="bulk.toggleMode()" />
         <van-icon name="search" size="20" @click="router.push('/search')" />
         <van-icon name="setting-o" size="20" @click="router.push('/settings')" />
       </div>
@@ -505,6 +518,7 @@ async function saveCheckin() {
             @touchend="cancelPress"
             @contextmenu.prevent
           >
+<van-checkbox v-if="bulk.on.value" :model-value="bulk.has(it.raw.id)" class="bulk-ck" @click.stop="bulk.toggle(it.raw.id)" />
             <div class="feed-kind" :style="kindStyle(it.kind)">{{ kindIcon(it.kind) }} {{ it.kind }}</div>
             <div class="row-main">
               <div class="feed-text">{{ it.content }}</div>
@@ -559,7 +573,10 @@ async function saveCheckin() {
     </div>
 
     <ImgPreviewOverlay :show="!!previewState" :images="previewState?.images || []" :start="previewState?.start || 0" @close="previewState = null" />
-    <NoteEditor v-model:show="showEditor" :thought="editItem?.type === 't' ? editItem.raw : null" :entry="editItem?.type === 'e' ? editItem.raw : null" @saved="editItem = null" />
+        <BulkBar v-if="bulk.on.value" :count="bulk.ids.value.length" :all-selected="allSel" label="条记录" :actions="[{ key: 'category', label: '改分类', icon: 'label-o' }, { key: 'move', label: '移动', icon: 'exchange' }, { key: 'remove', label: '删除', icon: 'delete-o', danger: true }]" @action="onAction" @select-all="bulk.setAll(visibleIds, !allSel)" @exit="bulk.exit()" />
+    <BulkCategorySheet v-model:show="showCat" @pick="setCategory" />
+    <BulkMoveSheet v-model:show="showMove" mode="event" @pick="moveTo" />
+<NoteEditor v-model:show="showEditor" :thought="editItem?.type === 't' ? editItem.raw : null" :entry="editItem?.type === 'e' ? editItem.raw : null" @saved="editItem = null" />
 
     <QuickCreate v-model:show="showQuickCreate" :type="quickCreateType" @created="onQuickCreated" />
     <AttachGuide v-model:show="showGuide" />

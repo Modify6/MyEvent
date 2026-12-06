@@ -571,3 +571,7 @@ body {
   margin: -2px 2px 8px;
   font-variant-numeric: tabular-nums;
 }
+
+/* 0.9.29 多选模式:行首勾选框 + 多选时页面底部留出操作栏高度 */
+.bulk-ck { flex: none; margin-right: 4px; }
+.bulk-mode { padding-bottom: 110px; }

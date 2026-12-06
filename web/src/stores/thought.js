@@ -51,7 +51,8 @@ export const useThoughtStore = defineStore('thought', {
       return row;
     },
     // 二次修改:新值生效,旧值存入 edits 修订历史(改变要有记录)
-    async edit(id, { content, kind, at, subjectId, relatedEventId, source }) {
+    // categoryId(0.9.29):传 undefined 不动;传 '' 恢复跟随;传某分类 id 则单独设
+    async edit(id, { content, kind, at, subjectId, relatedEventId, source, categoryId }) {
       const t = this.byId(id);
       if (!t) throw new Error('记录不存在');
       const text = String(content ?? t.content).trim();
@@ -64,6 +65,7 @@ export const useThoughtStore = defineStore('thought', {
         subjectId: subjectId !== undefined ? subjectId : t.subjectId,
         relatedEventId: relatedEventId !== undefined ? relatedEventId : t.relatedEventId,
         source: source !== undefined ? source : t.source,
+        categoryId: categoryId !== undefined ? categoryId : t.categoryId || '',
         edits: [...(t.edits || []), { at: Date.now(), content: t.content, kind: t.kind, source: t.source || '' }],
       };
       await putRow('thoughts', next);
@@ -71,6 +73,37 @@ export const useThoughtStore = defineStore('thought', {
       if (i >= 0) this.thoughts[i] = next;
       logInfo('thought', '修改一条记录(已留痕)');
       return next;
+    },
+    // 批量改分类(0.9.29):随手记可单独设分类,'' = 恢复跟随;无变化的不写库
+    async setCategory(ids, categoryId) {
+      const want = categoryId || '';
+      let n = 0;
+      for (const id of ids) {
+        const t = this.byId(id);
+        if (!t || (t.categoryId || '') === want) continue;
+        const next = { ...t, categoryId: want, edits: [...(t.edits || []), { at: Date.now(), content: t.content, kind: t.kind, source: t.source || '', categoryId: t.categoryId || '' }] };
+        await putRow('thoughts', next);
+        const i = this.thoughts.findIndex((x) => x.id === id);
+        if (i >= 0) this.thoughts[i] = next;
+        n++;
+      }
+      if (n) logInfo('thought', `批量改记录分类 ×${n}(已留痕)`);
+      return n;
+    },
+    // 批量改挂线索(随手记 → 关联到某条线索)
+    async moveToEvent(ids, eventId) {
+      let n = 0;
+      for (const id of ids) {
+        const t = this.byId(id);
+        if (!t || (t.relatedEventId || '') === eventId) continue;
+        const next = { ...t, relatedEventId: eventId, edits: [...(t.edits || []), { at: Date.now(), content: t.content, kind: t.kind, source: t.source || '', movedFrom: t.relatedEventId || '' }] };
+        await putRow('thoughts', next);
+        const i = this.thoughts.findIndex((x) => x.id === id);
+        if (i >= 0) this.thoughts[i] = next;
+        n++;
+      }
+      if (n) logInfo('thought', `批量改挂线索 ×${n}(已留痕)`);
+      return n;
     },
     // 标记处理状态:未处理/已处理/有问题 + 结果说明
     // 无变化不写库不留痕(查看后直接保存不再刷历史);状态真变才追加 statusHistory,仅改说明只更新备注

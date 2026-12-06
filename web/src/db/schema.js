@@ -132,6 +132,27 @@ db.version(8).stores({
   logs: '++id, at',
 });
 
+// v9(0.9.29/0.9.30):记录分类(eventEntries/thoughts.categoryId,空=跟随线索)、
+// 合并标记(events/subjects.mergedInto、aliases)、合并备份表 mergeLogs(用于撤销)。
+// 新字段不建索引,旧数据打开即用
+db.version(9).stores({
+  events: 'id, categoryId, threadState, folderId, updatedAt, createdAt, deleted',
+  categories: 'id, sort, updatedAt, deleted',
+  subjects: 'id, type, folderId, createdAt, updatedAt, deleted',
+  thoughts: 'id, subjectId, kind, state, at, createdAt, updatedAt, deleted',
+  predictions: 'id, subjectId, kind, status, windowEnd, verifiedAt, createdAt, updatedAt, deleted',
+  rules: 'id, validity, scene, createdAt, updatedAt, deleted',
+  eventEntries: 'id, eventId, at, createdAt, updatedAt, deleted',
+  folders: 'id, sort, updatedAt, deleted',
+  images: 'id, ownerTable, ownerId, sort, updatedAt, deleted',
+  checkins: 'id, date, updatedAt, deleted',
+  vocab: 'id, type, sort, updatedAt, deleted',
+  mergeLogs: 'id, at, undoneAt, updatedAt, deleted',
+  outbox: '++seq, key',
+  meta: 'key',
+  logs: '++id, at',
+});
+
 // 供 E2E 数据库级断言（Playwright）
 if (typeof window !== 'undefined') window.__myeventDebug = { db };
 
